@@ -1,0 +1,7 @@
+glob_matcher: doublestar
+
+pre-commit:
+  commands:
+    format-treefmt:
+      run: treefmt {staged_files}
+      stage_fixed: true

@@ -1,0 +1,8 @@
+[formatter.nixfmt]
+command = "nixfmt"
+options = ["--width=100"]
+includes = ["*.nix"]
+
+[formatter.oxfmt]
+command = "oxfmt"
+includes = ["*.json", "*.md", "*.toml", "*.yaml"]

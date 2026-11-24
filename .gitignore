@@ -1,3 +1,6 @@
 # system artifacts
 .DS_Store
 Thumbs.db
+
+# direnv cache
+.direnv

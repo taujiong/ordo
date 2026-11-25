@@ -1,0 +1,17 @@
+{
+  "name": "ordo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare": "effect-tsgo patch --typescript --oxlint",
+    "bootstrap": "pnpm install --frozen-lockfile && ordo workspace bootstrap"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "0.73.4",
+    "@ordo/cli": "workspace:*",
+    "@types/node": "26.6.6",
+    "oxlint": "1.94.0",
+    "oxlint-tsgolint": "7.0.2008",
+    "typescript": "7.0.2"
+  }
+}

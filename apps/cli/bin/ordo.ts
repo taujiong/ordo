@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as Command from 'effect/cli/Command'
+import * as Effect from 'effect/Effect'
+import * as Layer from 'effect/Layer'
+
+import { program } from '#/commands/index.ts'
+import { CommandRunnerLive } from '#/services/command-runner.ts'
+import { WorkspaceLive } from '#/services/workspace.ts'
+
+import pkg from '../package.json' with { type: 'json' }
+
+const AppLayer = Layer.provideMerge(
+  WorkspaceLive,
+  Layer.provideMerge(CommandRunnerLive, NodeServices.layer),
+)
+
+NodeRuntime.runMain(Command.run(program, { version: pkg.version }).pipe(Effect.provide(AppLayer)))

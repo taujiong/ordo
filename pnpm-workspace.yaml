@@ -1,0 +1,13 @@
+packages:
+  - apps/*
+
+# Write exact versions for newly added dependencies to maximize reproducibility.
+saveExact: true
+
+# pnpm 12 defaults to run an implicit install before scripts,
+# which bypasses the frozen-lockfile check in the root bootstrap script.
+verifyDepsBeforeRun: false
+
+catalog:
+  effect: 4.1.5
+  '@effect/platform-node': 4.1.5

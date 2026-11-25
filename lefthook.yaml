@@ -5,3 +5,14 @@ pre-commit:
     format-treefmt:
       run: treefmt {staged_files}
       stage_fixed: true
+    lint-oxlint:
+      run: oxlint {staged_files}
+      glob:
+        - '**/*.ts'
+    lint-oxlint-config:
+      run: oxlint
+      glob:
+        - '**/.oxlintrc.json'
+        - '**/package.json'
+        - '**/tsconfig.json'
+        - 'tsconfig.base.json'

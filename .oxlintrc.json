@@ -1,0 +1,16 @@
+{
+  "options": {
+    "typeAware": true,
+    "typeCheck": true,
+    "reportUnusedDisableDirectives": "warn"
+  },
+  "plugins": ["eslint", "import", "oxc", "typescript", "unicorn"],
+  "rules": {
+    "default-param-last": "deny",
+    "import/consistent-type-specifier-style": "deny",
+    "import/no-default-export": "warn",
+    "import/no-mutable-exports": "deny",
+    "typescript/consistent-type-imports": "deny",
+    "unicorn/filename-case": "deny"
+  }
+}

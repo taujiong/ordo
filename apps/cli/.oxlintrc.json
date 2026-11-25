@@ -1,0 +1,18 @@
+{
+  "extends": [
+    "../../.oxlintrc.json",
+    "../../node_modules/@effect/tsgo/oxlint-presets/antipattern.json",
+    "../../node_modules/@effect/tsgo/oxlint-presets/correctness.json",
+    "../../node_modules/@effect/tsgo/oxlint-presets/effect-native.json",
+    "../../node_modules/@effect/tsgo/oxlint-presets/style.json",
+    "../../node_modules/@effect/tsgo/oxlint-presets/strict.json"
+  ],
+  "categories": {
+    "correctness": "error",
+    "perf": "warn"
+  },
+  "plugins": ["effecttsgo", "node"],
+  "rules": {
+    "effecttsgo/unstable-api-usage": "off"
+  }
+}

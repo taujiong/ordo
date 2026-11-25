@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    // Type Checking
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "exactOptionalPropertyTypes": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "strict": true,
+    // Interop Constraints
+    "forceConsistentCasingInFileNames": true,
+    "verbatimModuleSyntax": true,
+    // Language and Environment
+    "erasableSyntaxOnly": true,
+    "lib": ["ES2024"],
+    "target": "ES2024",
+    // Compiler Diagnostics
+    "noErrorTruncation": true,
+    // Completeness
+    "skipLibCheck": true
+  }
+}

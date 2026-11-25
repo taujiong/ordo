@@ -4,3 +4,6 @@ Thumbs.db
 
 # direnv cache
 .direnv
+
+# javascript conventions
+node_modules

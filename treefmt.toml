@@ -5,4 +5,5 @@ includes = ["*.nix"]
 
 [formatter.oxfmt]
 command = "oxfmt"
-includes = ["*.json", "*.md", "*.toml", "*.yaml"]
+includes = ["*.json", "*.md", "*.toml", "*.ts", "*.yaml"]
+excludes = ["pnpm-lock.yaml"]

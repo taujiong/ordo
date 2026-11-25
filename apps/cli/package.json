@@ -1,0 +1,16 @@
+{
+  "name": "@ordo/cli",
+  "version": "0.1.0",
+  "private": true,
+  "bin": {
+    "ordo": "./bin/ordo.ts"
+  },
+  "type": "module",
+  "imports": {
+    "#/*": "./src/*"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "effect": "catalog:"
+  }
+}

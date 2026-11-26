@@ -4,6 +4,7 @@ pkgs.mkShell {
     lefthook
     nixfmt
     nodejs-slim_26
+    opentofu
     oxfmt
     pnpm
     treefmt

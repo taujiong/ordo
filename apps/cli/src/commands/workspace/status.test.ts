@@ -8,7 +8,7 @@ import * as TestConsole from 'effect/testing/TestConsole'
 
 import { statusCommand } from '#/commands/workspace/status.ts'
 import { Workspace, WorkspaceNotFound, WorkspaceStatus } from '#/services/workspace.ts'
-import { CliTestLayer } from '#/test-support.ts'
+import { CliTestLayer, expectUserError } from '#/test-support.ts'
 
 const WorkspaceStatusJson = Schema.fromJsonString(WorkspaceStatus)
 const WorkspaceStatusJsonPretty = Schema.fromJsonString(WorkspaceStatus, { space: 2 })
@@ -58,12 +58,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace status command', (it) 
       Effect.gen(function* () {
         const error = yield* runStatus.pipe(Effect.flip)
 
-        expect(CliError.isCliError(error)).toBe(true)
-        if (!CliError.isCliError(error)) {
-          return yield* Effect.die(new Error('expected CliError'))
-        }
-
-        expect(error._tag).toBe('UserError')
+        expectUserError(error)
         expect(CliError.getUserMessage(error)).toContain(
           'Failed to resolve the workspace root from /repo',
         )

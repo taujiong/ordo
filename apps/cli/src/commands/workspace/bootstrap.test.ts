@@ -8,109 +8,186 @@ import * as TestConsole from 'effect/testing/TestConsole'
 import { bootstrapCommand } from '#/commands/workspace/bootstrap.ts'
 import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
+import { Tofu } from '#/services/tofu.ts'
+import type { TofuApi } from '#/services/tofu.ts'
 import { Workspace, WorkspaceNotFound } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
-import { CliTestLayer } from '#/test-support.ts'
+import {
+  CliTestLayer,
+  expectUserError,
+  makeRunner,
+  makeTofu,
+  makeWorkspace,
+} from '#/test-support.ts'
+import type { RunnerCall, TofuCall } from '#/test-support.ts'
 
 const runBootstrap = Command.runWith(bootstrapCommand, { version: '0.1.0' })([])
-
-const makeWorkspace = (root: WorkspaceApi['root']) =>
-  Workspace.of({ root, status: Effect.die('unused') })
-
-const makeRunner = (execute: CommandRunnerApi['execute']) =>
-  CommandRunner.of({ execute, run: () => Effect.die('unused') })
+const runBootstrapAsAuthor = Command.runWith(bootstrapCommand, { version: '0.1.0' })(['author'])
 
 const withCliServices =
-  (workspace: WorkspaceApi, runner: CommandRunnerApi) =>
+  (workspace: WorkspaceApi, runner: CommandRunnerApi, tofu: TofuApi) =>
   <A, E, R>(program: Effect.Effect<A, E, R>) =>
     Effect.provideService(
-      Effect.provideService(program, Workspace, workspace),
-      CommandRunner,
-      runner,
+      Effect.provideService(
+        Effect.provideService(program, Workspace, workspace),
+        CommandRunner,
+        runner,
+      ),
+      Tofu,
+      tofu,
     )
 
 it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (it) => {
-  it.effect('resolves the root and installs hooks there', () => {
-    const calls: string[] = []
-    const workspace = makeWorkspace(
-      Effect.sync(() => {
-        calls.push('root')
-        return '/repo'
-      }),
-    )
+  it.effect('installs hooks and initializes the foundation stage for guests', () => {
+    const runnerCalls: RunnerCall[] = []
+    const tofuCalls: TofuCall[] = []
+    const workspace = makeWorkspace(Effect.succeed('/repo'))
     const runner = makeRunner((command, args, options) =>
       Effect.sync(() => {
-        calls.push(`${command} ${Array.join(args, ' ')}:${options?.cwd ?? ''}`)
+        runnerCalls.push({ command, args, options })
+      }),
+    )
+    const tofu = makeTofu((stage, args) =>
+      Effect.sync(() => {
+        tofuCalls.push({ stage, args })
       }),
     )
 
-    const program = Effect.gen(function* () {
-      yield* runBootstrap
+    return withCliServices(
+      workspace,
+      runner,
+      tofu,
+    )(
+      Effect.gen(function* () {
+        yield* runBootstrap
 
-      expect(calls).toEqual(['root', 'lefthook install:/repo'])
-      const logs = yield* TestConsole.logLines
-      expect(logs).toHaveLength(0)
-    })
+        expect(
+          Array.map(runnerCalls, (call) => `${call.command} ${Array.join(call.args, ' ')}`),
+        ).toEqual(['lefthook install'])
+        expect(runnerCalls[0]?.options).toMatchObject({ cwd: '/repo' })
+        expect(tofuCalls).toEqual([
+          { stage: 'foundation', args: ['init', '-input=false', '-backend=false'] },
+        ])
 
-    return withCliServices(workspace, runner)(program)
+        const logs = yield* TestConsole.logLines
+        expect(logs).toHaveLength(0)
+      }),
+    )
+  })
+
+  it.effect('initializes the remote backend for the author role', () => {
+    const runnerCalls: RunnerCall[] = []
+    const tofuCalls: TofuCall[] = []
+    const workspace = makeWorkspace(Effect.succeed('/repo'))
+    const runner = makeRunner((command, args, options) =>
+      Effect.sync(() => {
+        runnerCalls.push({ command, args, options })
+      }),
+    )
+    const tofu = makeTofu((stage, args) =>
+      Effect.sync(() => {
+        tofuCalls.push({ stage, args })
+      }),
+    )
+
+    return withCliServices(
+      workspace,
+      runner,
+      tofu,
+    )(
+      Effect.gen(function* () {
+        yield* runBootstrapAsAuthor
+
+        expect(Array.map(runnerCalls, (call) => call.command)).toEqual(['lefthook'])
+        expect(tofuCalls).toEqual([{ stage: 'foundation', args: ['init', '-input=false'] }])
+      }),
+    )
   })
 
   it.effect('renders a failed hook installation as a UserError', () => {
     const failure = CommandExitNonZero.make({ command: 'lefthook install', exitCode: 2 })
     const workspace = makeWorkspace(Effect.succeed('/repo'))
     const runner = makeRunner(() => Effect.fail(failure))
+    const tofu = makeTofu(() => Effect.die('unused'))
 
-    const program = Effect.gen(function* () {
-      const error = yield* runBootstrap.pipe(Effect.flip)
+    return withCliServices(
+      workspace,
+      runner,
+      tofu,
+    )(
+      Effect.gen(function* () {
+        const error = yield* runBootstrap.pipe(Effect.flip)
 
-      expect(CliError.isCliError(error)).toBe(true)
-      if (!CliError.isCliError(error)) {
-        return yield* Effect.die(new Error('expected CliError'))
-      }
+        expectUserError(error)
+        expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
+          'Command (lefthook install) exited with code 2',
+        )
 
-      expect(error._tag).toBe('UserError')
-      expect(CliError.getUserMessage(error)).toContain(
-        'Command (lefthook install) exited with code 2',
-      )
-
-      const errorLines = yield* TestConsole.errorLines
-      const errors = Array.join(Array.map(errorLines, String), '\n')
-      expect(errors).toContain('ERROR')
-      expect(errors).toContain('Command (lefthook install) exited with code 2')
-    })
-
-    return withCliServices(workspace, runner)(program)
+        const errorLines = yield* TestConsole.errorLines
+        const errors = Array.join(Array.map(errorLines, String), '\n')
+        expect(errors).toContain('ERROR')
+        expect(errors).toContain('Command (lefthook install) exited with code 2')
+      }),
+    )
   })
 
-  it.effect('does not install hooks when the root cannot be resolved', () => {
+  it.effect('does not initialize tofu when the root cannot be resolved', () => {
     let executed = false
     const failure = WorkspaceNotFound.make({
       from: '/repo',
       cause: new Error('boom'),
     })
-    const root = Effect.fail(failure)
-    const workspace = makeWorkspace(root)
+    const workspace = Effect.fail(failure).pipe(makeWorkspace)
     const runner = makeRunner(() =>
       Effect.sync(() => {
         executed = true
       }),
     )
+    const tofu = makeTofu(() =>
+      Effect.sync(() => {
+        executed = true
+      }),
+    )
 
-    const program = Effect.gen(function* () {
-      const error = yield* runBootstrap.pipe(Effect.flip)
+    return withCliServices(
+      workspace,
+      runner,
+      tofu,
+    )(
+      Effect.gen(function* () {
+        const error = yield* runBootstrap.pipe(Effect.flip)
 
-      expect(executed).toBe(false)
-      expect(CliError.isCliError(error)).toBe(true)
-      if (!CliError.isCliError(error)) {
-        return yield* Effect.die(new Error('expected CliError'))
-      }
+        expect(executed).toBe(false)
+        expectUserError(error)
+        expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
+          'Failed to resolve the workspace root',
+        )
+      }),
+    )
+  })
 
-      expect(error._tag).toBe('UserError')
-      expect(CliError.getUserMessage(error)).toContain(
-        'Failed to resolve the workspace root from /repo',
-      )
+  it.effect('renders a failed tofu init as a UserError', () => {
+    const failure = CommandExitNonZero.make({
+      command: 'tofu init -input=false -backend=false',
+      exitCode: 1,
     })
+    const workspace = makeWorkspace(Effect.succeed('/repo'))
+    const runner = makeRunner(() => Effect.void)
+    const tofu = makeTofu(() => Effect.fail(failure))
 
-    return withCliServices(workspace, runner)(program)
+    return withCliServices(
+      workspace,
+      runner,
+      tofu,
+    )(
+      Effect.gen(function* () {
+        const error = yield* runBootstrap.pipe(Effect.flip)
+
+        expectUserError(error)
+        expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
+          'Command (tofu init -input=false -backend=false) exited with code 1',
+        )
+      }),
+    )
   })
 })

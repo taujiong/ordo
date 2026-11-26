@@ -3,6 +3,8 @@ glob_matcher: doublestar
 pre-commit:
   commands:
     format-treefmt:
+      # Format first so the other hooks only ever see formatted files.
+      priority: 1
       run: treefmt {staged_files}
       stage_fixed: true
     lint-oxlint:
@@ -18,6 +20,11 @@ pre-commit:
         - 'pnpm-lock.yaml'
         - 'pnpm-workspace.yaml'
         - 'tsconfig.base.json'
+    validate-tofu:
+      run: tofu -chdir=opentofu/foundation validate
+      glob:
+        - 'opentofu/**/*.tf'
+        - 'opentofu/**/*.tfvars'
     test-vitest:
       run: vitest run --coverage
       glob:

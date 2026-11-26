@@ -7,3 +7,8 @@ includes = ["*.nix"]
 command = "oxfmt"
 includes = ["*.json", "*.md", "*.toml", "*.ts", "*.yaml"]
 excludes = ["pnpm-lock.yaml"]
+
+[formatter.tofu]
+command = "tofu"
+options = ["fmt"]
+includes = ["*.tf"]

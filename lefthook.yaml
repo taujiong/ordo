@@ -15,4 +15,15 @@ pre-commit:
         - '**/.oxlintrc.json'
         - '**/package.json'
         - '**/tsconfig.json'
+        - 'pnpm-lock.yaml'
+        - 'pnpm-workspace.yaml'
+        - 'tsconfig.base.json'
+    test-vitest:
+      run: vitest run --coverage
+      glob:
+        - '**/*.ts'
+        - '**/package.json'
+        - '**/tsconfig.json'
+        - 'pnpm-lock.yaml'
+        - 'pnpm-workspace.yaml'
         - 'tsconfig.base.json'

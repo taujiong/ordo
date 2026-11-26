@@ -11,3 +11,4 @@ verifyDepsBeforeRun: false
 catalog:
   effect: 4.1.5
   '@effect/platform-node': 4.1.5
+  '@effect/vitest': 4.1.5

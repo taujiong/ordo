@@ -7,3 +7,7 @@ Thumbs.db
 
 # javascript conventions
 node_modules
+
+# test artifacts
+coverage
+.vitest

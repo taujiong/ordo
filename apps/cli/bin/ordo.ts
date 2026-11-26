@@ -7,14 +7,18 @@ import * as Layer from 'effect/Layer'
 
 import { program } from '#/commands/index.ts'
 import { CommandRunnerLive } from '#/services/command-runner.ts'
+import { ManifestLive } from '#/services/manifest.ts'
 import { TofuLive } from '#/services/tofu.ts'
 import { WorkspaceLive } from '#/services/workspace.ts'
 
 import pkg from '../package.json' with { type: 'json' }
 
 const AppLayer = Layer.provideMerge(
-  TofuLive,
-  Layer.provideMerge(WorkspaceLive, Layer.provideMerge(CommandRunnerLive, NodeServices.layer)),
+  ManifestLive,
+  Layer.provideMerge(
+    TofuLive,
+    Layer.provideMerge(WorkspaceLive, Layer.provideMerge(CommandRunnerLive, NodeServices.layer)),
+  ),
 )
 
 NodeRuntime.runMain(Command.run(program, { version: pkg.version }).pipe(Effect.provide(AppLayer)))

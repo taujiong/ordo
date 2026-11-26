@@ -12,6 +12,8 @@ import * as Terminal from 'effect/Terminal'
 
 import { CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
+import { Manifest } from '#/services/manifest.ts'
+import type { ManifestApi, ManifestData } from '#/services/manifest.ts'
 import { Tofu } from '#/services/tofu.ts'
 import type { TofuApi, TofuStage } from '#/services/tofu.ts'
 import { Workspace } from '#/services/workspace.ts'
@@ -60,6 +62,35 @@ export const makeWorkspace = (root: WorkspaceApi['root']) =>
 
 export const makeRunner = (execute: CommandRunnerApi['execute']) =>
   CommandRunner.of({ execute, run: () => Effect.die('unused') })
+
+export const makeManifest = (hosts: ManifestApi['hosts']) => Manifest.of({ hosts })
+
+/** A schema-valid manifest that mirrors the current `config/manifest.json` shape. */
+export const validManifest: ManifestData = {
+  home: { timeZone: 'UTC' },
+  static: {
+    network: { domain: 'example.com' },
+    smtp: { host: 'smtp.resend.com', user: 'resend', starttlsPort: 587 },
+  },
+  hosts: {
+    'intel-nixos': { system: 'x86_64-linux', primaryUser: 'alice' },
+    'm1-mac': { system: 'aarch64-darwin', primaryUser: 'alice' },
+  },
+  users: {
+    alice: {
+      email: 'alice@example.com',
+      sshPublicKey:
+        'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com',
+      authorizedUsers: ['alice'],
+    },
+    alice: {
+      email: 'alice@example.com',
+      sshPublicKey:
+        'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIATZDBVpAns4Xi8Ehi7i5Q+WN8Wkfv6S5n7UNuK+SRhJ bob@example.com',
+      authorizedUsers: [],
+    },
+  },
+}
 
 export const makeTofu = (invokeTofu: TofuApi['invokeTofu']) => Tofu.of({ invokeTofu })
 

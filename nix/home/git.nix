@@ -1,0 +1,66 @@
+{
+  user,
+  config,
+  ...
+}:
+{
+  programs = {
+    git = {
+      enable = true;
+      lfs.enable = true;
+
+      settings = {
+        core = {
+          quotePath = false;
+        };
+        init = {
+          defaultBranch = "main";
+        };
+        log = {
+          date = "format-local:%Y-%m-%d %H:%M:%S";
+        };
+        user = {
+          inherit (user) email name;
+        };
+      };
+    };
+
+    difftastic = {
+      enable = true;
+      git = {
+        enable = true;
+        mode = "both";
+      };
+    };
+
+    gh = {
+      enable = true;
+      settings = {
+        git_protocol = "ssh";
+      };
+    };
+
+    lazygit = {
+      enable = true;
+      settings = {
+        gui = {
+          expandFocusedSidePanel = true;
+          showRandomTip = false;
+          nerdFontsVersion = "3";
+        };
+        git = {
+          diffRenderers = [
+            {
+              type = "extDiff";
+            }
+          ];
+        };
+      };
+    };
+  };
+
+  # Allow programs to modify the .gitconfig file, e.g. git-ai wants to add trace2.eventTarget
+  home.activation.touchGitConfig = config.lib.dag.entryAfter [ "writeBoundary" ] ''
+    touch "$HOME/.gitconfig"
+  '';
+}

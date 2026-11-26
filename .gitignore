@@ -15,6 +15,9 @@ coverage
 # local secrets
 .env
 
+# local host configuration and encrypted secrets
+/config/
+
 # opentofu
 **/.terraform/
 **/*.tfstate

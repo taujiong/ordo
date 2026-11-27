@@ -7,7 +7,7 @@ import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
 import { Secret, SecretDecryptError } from '#/services/secret.ts'
 import type { SecretApi, SecretDecryptOptions } from '#/services/secret.ts'
-import { Tofu, TofuLive, TOFU_STAGES, providerSecretsPath } from '#/services/tofu.ts'
+import { Tofu, TofuLive, TOFU_STAGES, providerSecretsId } from '#/services/tofu.ts'
 import type { TofuInvokeOptions, TofuStage } from '#/services/tofu.ts'
 import { Workspace, WorkspaceNotFound } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
@@ -77,7 +77,7 @@ it.effect('runs tofu in the stage directory with decrypted secrets', () => {
 
     expect(secretCalls).toEqual([
       {
-        file: `/repo/${providerSecretsPath}`,
+        id: providerSecretsId,
       },
     ])
     expect(calls).toHaveLength(1)
@@ -145,7 +145,7 @@ it.effect('propagates a failed tofu invocation', () => {
 
 it.effect('propagates a failed secret decryption', () => {
   const failure = SecretDecryptError.make({
-    file: `/repo/${providerSecretsPath}`,
+    file: `/repo/config/secrets/${providerSecretsId}.yaml`,
     config: '/repo/config/.sops.yaml',
     exitCode: 1,
     stderr: 'no identity matched',

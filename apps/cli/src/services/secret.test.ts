@@ -11,6 +11,7 @@ import type { WorkspaceApi } from '#/services/workspace.ts'
 import { makeRunnerRun, makeWorkspace } from '#/test-support.ts'
 import type { RunnerCall } from '#/test-support.ts'
 
+const id = 'providers/opentofu'
 const file = '/repo/config/secrets/providers/opentofu.yaml'
 const config = '/repo/config/.sops.yaml'
 const parseReason = 'expected a flat JSON object with string values'
@@ -18,10 +19,11 @@ const parseReason = 'expected a flat JSON object with string values'
 const decrypt = (
   runner: CommandRunnerApi,
   workspace: WorkspaceApi = makeWorkspace(Effect.succeed('/repo')),
+  secretId: string = id,
 ) =>
   Effect.gen(function* () {
     const secret = yield* Secret
-    return yield* secret.decrypt({ file })
+    return yield* secret.decrypt({ id: secretId })
   }).pipe(
     // This test layer has no scoped resources, so building it per invocation is safe.
     // oxlint-disable-next-line effecttsgo/strict-effect-provide
@@ -46,7 +48,7 @@ const recordingRunner = (calls: RunnerCall[], result: CommandRunResult) =>
     }),
   )
 
-it.effect('decrypts with the fixed workspace config and returns the string map', () => {
+it.effect('decrypts the resolved file with the fixed workspace config', () => {
   const calls: RunnerCall[] = []
   const runner = recordingRunner(calls, {
     exitCode: 0,
@@ -70,6 +72,83 @@ it.effect('decrypts with the fixed workspace config and returns the string map',
     ])
   })
 })
+
+it.effect('strips an explicit .yaml suffix when resolving the id', () => {
+  const calls: RunnerCall[] = []
+  const runner = recordingRunner(calls, { exitCode: 0, stdout: '{}', stderr: '' })
+
+  return Effect.gen(function* () {
+    yield* decrypt(runner, makeWorkspace(Effect.succeed('/repo')), `${id}.yaml`)
+
+    expect(calls[0]?.args).toEqual(['--config', config, 'decrypt', '--output-type', 'json', file])
+  })
+})
+
+const invalidIdCases = [
+  { name: 'an empty id', id: '', reason: 'the id must not be empty' },
+  {
+    name: 'an absolute path',
+    id: '/etc/passwd',
+    reason: 'the id must be relative to config/secrets',
+  },
+  {
+    name: 'a parent traversal',
+    id: '../manifest',
+    reason: 'the id must stay within config/secrets',
+  },
+  {
+    name: 'a parent segment that stays inside',
+    id: 'hosts/intel-nixos/../m1-mac',
+    reason: "the id must not contain empty, '.' or '..' path segments",
+  },
+  {
+    name: 'a dot segment',
+    id: 'hosts/./intel-nixos',
+    reason: "the id must not contain empty, '.' or '..' path segments",
+  },
+  {
+    name: 'an empty segment',
+    id: 'hosts//intel-nixos',
+    reason: "the id must not contain empty, '.' or '..' path segments",
+  },
+  {
+    name: 'a trailing slash',
+    id: 'hosts/intel-nixos/',
+    reason: "the id must not contain empty, '.' or '..' path segments",
+  },
+  {
+    name: 'an empty file name',
+    id: '.yaml',
+    reason: "the id must not contain empty, '.' or '..' path segments",
+  },
+  {
+    name: 'a backslash separator',
+    id: 'hosts\\intel-nixos',
+    reason: "the id must use '/' as the path separator",
+  },
+  {
+    name: 'a yml extension',
+    id: 'hosts/intel-nixos.yml',
+    reason: "the id must use '.yaml' or omit the extension",
+  },
+] as const
+
+for (const invalid of invalidIdCases) {
+  it.effect(`rejects ${invalid.name}`, () => {
+    const runner = makeRunnerRun(() => Effect.die('sops must not run'))
+
+    return Effect.gen(function* () {
+      const error = yield* decrypt(runner, makeWorkspace(Effect.succeed('/repo')), invalid.id).pipe(
+        Effect.flip,
+      )
+
+      expect(error._tag).toBe('SecretIdError')
+      if (error._tag !== 'SecretIdError') return
+      expect(error.reason).toBe(invalid.reason)
+      expect(error.message).toContain(`Invalid secret id '${invalid.id}'`)
+    })
+  })
+}
 
 it.effect('fails on a non-zero sops exit without leaking stdout', () => {
   const runner = recordingRunner([], {

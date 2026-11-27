@@ -8,6 +8,7 @@ import * as Layer from 'effect/Layer'
 import { program } from '#/commands/index.ts'
 import { CommandRunnerLive } from '#/services/command-runner.ts'
 import { ManifestLive } from '#/services/manifest.ts'
+import { SecretLive } from '#/services/secret.ts'
 import { TofuLive } from '#/services/tofu.ts'
 import { WorkspaceLive } from '#/services/workspace.ts'
 
@@ -17,7 +18,10 @@ const AppLayer = Layer.provideMerge(
   ManifestLive,
   Layer.provideMerge(
     TofuLive,
-    Layer.provideMerge(WorkspaceLive, Layer.provideMerge(CommandRunnerLive, NodeServices.layer)),
+    Layer.provideMerge(
+      SecretLive,
+      Layer.provideMerge(WorkspaceLive, Layer.provideMerge(CommandRunnerLive, NodeServices.layer)),
+    ),
   ),
 )
 

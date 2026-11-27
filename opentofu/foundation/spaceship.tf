@@ -1,7 +1,7 @@
 provider "spaceship" {}
 
 resource "spaceship_domain" "main" {
-  domain = var.domain
+  domain = local.domain
 
   nameservers = {
     provider = "custom"

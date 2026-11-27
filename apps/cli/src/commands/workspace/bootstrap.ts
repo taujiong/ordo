@@ -32,7 +32,7 @@ export const bootstrapCommand = Command.make(
         role === 'author' ? ['init', '-input=false'] : ['init', '-input=false', '-backend=false']
 
       for (const stage of TOFU_STAGES) {
-        yield* tofu.invokeTofu(stage, initArgs)
+        yield* tofu.invokeTofu(stage, initArgs, { injectSecrets: role === 'author' })
       }
     }).pipe(Effect.mapError(toCliError)),
 ).pipe(Command.withDescription('Initialize the workspace for development'))

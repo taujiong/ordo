@@ -14,8 +14,10 @@ import { CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
 import { Manifest } from '#/services/manifest.ts'
 import type { ManifestApi, ManifestData } from '#/services/manifest.ts'
+import { Secret } from '#/services/secret.ts'
+import type { SecretApi } from '#/services/secret.ts'
 import { Tofu } from '#/services/tofu.ts'
-import type { TofuApi, TofuStage } from '#/services/tofu.ts'
+import type { TofuApi, TofuInvokeOptions, TofuStage } from '#/services/tofu.ts'
 import { Workspace } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
 
@@ -55,6 +57,7 @@ export interface RunnerCall {
 export interface TofuCall {
   readonly stage: TofuStage
   readonly args: ReadonlyArray<string>
+  readonly options?: TofuInvokeOptions | undefined
 }
 
 export const makeWorkspace = (root: WorkspaceApi['root']) =>
@@ -63,7 +66,12 @@ export const makeWorkspace = (root: WorkspaceApi['root']) =>
 export const makeRunner = (execute: CommandRunnerApi['execute']) =>
   CommandRunner.of({ execute, run: () => Effect.die('unused') })
 
+export const makeRunnerRun = (run: CommandRunnerApi['run']) =>
+  CommandRunner.of({ execute: () => Effect.die('unused'), run })
+
 export const makeManifest = (hosts: ManifestApi['hosts']) => Manifest.of({ hosts })
+
+export const makeSecret = (decrypt: SecretApi['decrypt']) => Secret.of({ decrypt })
 
 /** A schema-valid manifest that mirrors the current `config/manifest.json` shape. */
 export const validManifest: ManifestData = {

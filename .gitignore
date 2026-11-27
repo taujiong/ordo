@@ -12,9 +12,6 @@ node_modules
 coverage
 .vitest
 
-# local secrets
-.env
-
 # local host configuration and encrypted secrets
 /config/
 

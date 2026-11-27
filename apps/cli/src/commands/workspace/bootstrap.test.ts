@@ -47,9 +47,9 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
         runnerCalls.push({ command, args, options })
       }),
     )
-    const tofu = makeTofu((stage, args) =>
+    const tofu = makeTofu((stage, args, options) =>
       Effect.sync(() => {
-        tofuCalls.push({ stage, args })
+        tofuCalls.push({ stage, args, options })
       }),
     )
 
@@ -66,7 +66,11 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
         ).toEqual(['lefthook install'])
         expect(runnerCalls[0]?.options).toMatchObject({ cwd: '/repo' })
         expect(tofuCalls).toEqual([
-          { stage: 'foundation', args: ['init', '-input=false', '-backend=false'] },
+          {
+            stage: 'foundation',
+            args: ['init', '-input=false', '-backend=false'],
+            options: { injectSecrets: false },
+          },
         ])
 
         const logs = yield* TestConsole.logLines
@@ -84,9 +88,9 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
         runnerCalls.push({ command, args, options })
       }),
     )
-    const tofu = makeTofu((stage, args) =>
+    const tofu = makeTofu((stage, args, options) =>
       Effect.sync(() => {
-        tofuCalls.push({ stage, args })
+        tofuCalls.push({ stage, args, options })
       }),
     )
 
@@ -99,7 +103,13 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
         yield* runBootstrapAsAuthor
 
         expect(Array.map(runnerCalls, (call) => call.command)).toEqual(['lefthook'])
-        expect(tofuCalls).toEqual([{ stage: 'foundation', args: ['init', '-input=false'] }])
+        expect(tofuCalls).toEqual([
+          {
+            stage: 'foundation',
+            args: ['init', '-input=false'],
+            options: { injectSecrets: true },
+          },
+        ])
       }),
     )
   })

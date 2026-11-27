@@ -32,7 +32,7 @@ terraform {
   }
 }
 
-variable "domain" {
-  type        = string
-  description = "Primary domain managed by the foundation stage"
+locals {
+  manifest = jsondecode(file("${path.module}/../../config/manifest.json"))
+  domain   = local.manifest.static.network.domain
 }

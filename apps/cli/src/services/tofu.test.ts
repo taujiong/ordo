@@ -61,8 +61,8 @@ const recordingSecret = (calls: SecretDecryptOptions[]) =>
     }),
   )
 
-it('registers the foundation stage', () => {
-  expect(TOFU_STAGES).toEqual(['foundation'])
+it('registers the foundation and platform stages', () => {
+  expect(TOFU_STAGES).toEqual(['foundation', 'platform'])
 })
 
 it.effect('runs tofu in the stage directory with decrypted secrets', () => {

@@ -5,7 +5,7 @@ import * as Effect from 'effect/Effect'
 
 import { tofuCommand } from '#/commands/tofu.ts'
 import { CommandExitNonZero } from '#/services/command-runner.ts'
-import { Tofu } from '#/services/tofu.ts'
+import { Tofu, TOFU_STAGES } from '#/services/tofu.ts'
 import type { TofuApi } from '#/services/tofu.ts'
 import { CliTestLayer, expectUserError, makeTofu } from '#/test-support.ts'
 import type { TofuCall } from '#/test-support.ts'
@@ -19,22 +19,24 @@ const withTofu =
     Effect.provideService(program, Tofu, tofu)
 
 it.layer(CliTestLayer, { buildPerTest: true })('tofu command', (it) => {
-  it.effect('invokes tofu for the requested stage', () => {
-    const calls: TofuCall[] = []
-    const tofu = makeTofu((stage, args) =>
-      Effect.sync(() => {
-        calls.push({ stage, args })
-      }),
-    )
+  for (const stage of TOFU_STAGES) {
+    it.effect(`invokes tofu for the ${stage} stage`, () => {
+      const calls: TofuCall[] = []
+      const tofu = makeTofu((invokedStage, args) =>
+        Effect.sync(() => {
+          calls.push({ stage: invokedStage, args })
+        }),
+      )
 
-    return withTofu(tofu)(
-      Effect.gen(function* () {
-        yield* runTofuCli(['foundation', 'plan'])
+      return withTofu(tofu)(
+        Effect.gen(function* () {
+          yield* runTofuCli([stage, 'plan'])
 
-        expect(calls).toEqual([{ stage: 'foundation', args: ['plan'] }])
-      }),
-    )
-  })
+          expect(calls).toEqual([{ stage, args: ['plan'] }])
+        }),
+      )
+    })
+  }
 
   it.effect('forwards flags after -- to tofu', () => {
     const calls: TofuCall[] = []

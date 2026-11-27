@@ -38,7 +38,7 @@ const withCliServices =
     )
 
 it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (it) => {
-  it.effect('installs hooks and initializes the foundation stage for guests', () => {
+  it.effect('installs hooks and initializes both stages for guests', () => {
     const runnerCalls: RunnerCall[] = []
     const tofuCalls: TofuCall[] = []
     const workspace = makeWorkspace(Effect.succeed('/repo'))
@@ -71,6 +71,11 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
             args: ['init', '-input=false', '-backend=false'],
             options: { injectSecrets: false },
           },
+          {
+            stage: 'platform',
+            args: ['init', '-input=false', '-backend=false'],
+            options: { injectSecrets: false },
+          },
         ])
 
         const logs = yield* TestConsole.logLines
@@ -79,7 +84,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
     )
   })
 
-  it.effect('initializes the remote backend for the author role', () => {
+  it.effect('initializes the remote backend for both stages for the author role', () => {
     const runnerCalls: RunnerCall[] = []
     const tofuCalls: TofuCall[] = []
     const workspace = makeWorkspace(Effect.succeed('/repo'))
@@ -106,6 +111,11 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
         expect(tofuCalls).toEqual([
           {
             stage: 'foundation',
+            args: ['init', '-input=false'],
+            options: { injectSecrets: true },
+          },
+          {
+            stage: 'platform',
             args: ['init', '-input=false'],
             options: { injectSecrets: true },
           },

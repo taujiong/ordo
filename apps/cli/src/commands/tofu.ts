@@ -33,5 +33,9 @@ export const tofuCommand = Command.make(
       command: `${Array.join(commandPath, ' ')} foundation apply -- -auto-approve`,
       description: 'Apply the foundation stage',
     },
+    {
+      command: `${Array.join(commandPath, ' ')} platform plan`,
+      description: 'Plan the platform stage',
+    },
   ]),
 )

@@ -10,7 +10,7 @@ import type { SecretError } from '#/services/secret.ts'
 import { Workspace } from '#/services/workspace.ts'
 import type { WorkspaceNotFound } from '#/services/workspace.ts'
 
-export const TOFU_STAGES = ['foundation'] as const
+export const TOFU_STAGES = ['foundation', 'platform'] as const
 
 export type TofuStage = (typeof TOFU_STAGES)[number]
 

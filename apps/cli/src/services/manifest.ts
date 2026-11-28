@@ -18,9 +18,15 @@ import {
 
 export const SUPPORTED_SYSTEMS = ['aarch64-darwin', 'aarch64-linux', 'x86_64-linux'] as const
 
+const HostUserSchema = Schema.Struct({
+  person: Schema.String,
+  name: Schema.optional(Schema.String),
+  email: Schema.optional(Schema.String),
+})
+
 const HostSchema = Schema.Struct({
   system: Schema.Literals(SUPPORTED_SYSTEMS),
-  primaryUser: Schema.String,
+  user: HostUserSchema,
 })
 
 const UserSchema = Schema.Struct({

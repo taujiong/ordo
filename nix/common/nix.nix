@@ -1,4 +1,4 @@
-{ host, ... }:
+{ user, ... }:
 {
   nix = {
     gc = {
@@ -19,8 +19,8 @@
       extra-trusted-public-keys = [
         "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
       ];
-      allowed-users = [ host.primaryUser ];
-      trusted-users = [ host.primaryUser ];
+      allowed-users = [ user.name ];
+      trusted-users = [ user.name ];
     };
   };
 }

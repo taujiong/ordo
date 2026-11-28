@@ -41,6 +41,21 @@
 
       manifest = lib.importJSON "${configRoot}/manifest.json";
 
+      # A host stores only a user spec; resolve it against the person registry so every
+      # module sees one record with the login account (`name`) and contact address.
+      resolveUser =
+        hostName:
+        let
+          spec = manifest.hosts.${hostName}.user;
+          person = manifest.users.${spec.person};
+        in
+        person
+        // {
+          inherit (spec) person;
+          name = spec.name or spec.person;
+          email = spec.email or person.email;
+        };
+
       forEachSystem = lib.custom.system.forEachSystem;
 
       sharedHomeManagerConfigurations = {
@@ -74,7 +89,8 @@
         nix-darwin.lib.darwinSystem {
           specialArgs = {
             inherit lib manifest configRoot;
-            host = hostData // {
+            user = resolveUser hostName;
+            host = removeAttrs hostData [ "user" ] // {
               name = hostName;
             };
           };
@@ -94,7 +110,8 @@
         nixpkgs.lib.nixosSystem {
           specialArgs = {
             inherit lib manifest configRoot;
-            host = hostData // {
+            user = resolveUser hostName;
+            host = removeAttrs hostData [ "user" ] // {
               name = hostName;
             };
           };
@@ -114,6 +131,7 @@
         hostName: hostConfigurations:
         let
           hostData = manifest.hosts.${hostName};
+          user = resolveUser hostName;
           isDarwin = hostConfigurations.pkgs.stdenv.hostPlatform.isDarwin;
           pkg = import nixpkgs {
             system = hostData.system;
@@ -133,7 +151,7 @@
           hostname = hostName;
           tempPath = if isDarwin then "/private/tmp" else "/tmp";
           profiles.system = {
-            sshUser = hostData.primaryUser;
+            sshUser = user.name;
             user = "root";
             remoteBuild = true;
             magicRollback = true;

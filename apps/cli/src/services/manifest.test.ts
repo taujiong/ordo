@@ -218,7 +218,10 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
 
   it.effect('rejects an unsupported host system', () =>
     expectSchemaInvalid(
-      { ...validManifest, hosts: { 'intel-nixos': { system: 'mips-linux', primaryUser: 'alice' } } },
+      {
+        ...validManifest,
+        hosts: { 'intel-nixos': { system: 'mips-linux', user: { person: 'alice' } } },
+      },
       'an unsupported host system',
     ),
   )
@@ -227,10 +230,10 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
     expectSchemaInvalid({ ...validManifest, extra: true }, 'an excess property'),
   )
 
-  it.effect('reports unresolved primaryUser references as ManifestInvalid', () => {
+  it.effect('reports unresolved user.person references as ManifestInvalid', () => {
     const manifest: ManifestData = {
       ...validManifest,
-      hosts: { 'intel-nixos': { system: 'x86_64-linux', primaryUser: 'nobody' } },
+      hosts: { 'intel-nixos': { system: 'x86_64-linux', user: { person: 'nobody' } } },
     }
 
     return Effect.gen(function* () {
@@ -241,7 +244,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const error = yield* service.hosts.pipe(Effect.flip)
 
       expect(expectManifestInvalid(error).reason).toContain(
-        "hosts.intel-nixos.primaryUser: 'nobody' is not defined in users",
+        "hosts.intel-nixos.user.person: 'nobody' is not defined in users",
       )
     })
   })
@@ -249,7 +252,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
   it.effect('reports unresolved authorizedUsers references as ManifestInvalid', () => {
     const manifest: ManifestData = {
       ...validManifest,
-      hosts: { 'intel-nixos': { system: 'x86_64-linux', primaryUser: 'alice' } },
+      hosts: { 'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } } },
       users: {
         alice: {
           email: 'alice@example.com',

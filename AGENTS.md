@@ -26,9 +26,9 @@ Read the mapped file before editing; the narrowest file that establishes the pat
 `config/manifest.json` is the source of truth for hosts, users, and static settings. Its schema is `ManifestSchema` in `apps/cli/src/services/manifest.ts`, and its relational checks are in `apps/cli/src/utils/manifest.ts`; change them and the consumers together.
 
 - `config/hosts/<host>/`: `default.nix` plus what it imports; host service options live in `host.json`.
-- `config/homes/<user>@<host>.json`: home-manager settings for the host's `primaryUser`; mandatory.
-- `config/secrets/{hosts,users,providers}/<name>.yaml`: SOPS-encrypted values; `config/.sops.yaml` holds the recipients and creation rules. `ordo secret decrypt <id>` reads an id relative to `config/secrets/` (`.yaml` optional) and prints the decrypted map as JSON.
-- `manifest.users` is the global identity registry: `primaryUser` is the host's managed account, and `authorizedUsers` only adds SSH keys to it.
+- `config/homes/<person>@<host>.json`: home-manager settings for the host's resolved user; mandatory.
+- `config/secrets/{hosts,users,providers}/<name>.yaml`: SOPS-encrypted values; `users/` uses the person key, the other directories the host or provider name. `config/.sops.yaml` holds the recipients and creation rules. `ordo secret decrypt <id>` reads an id relative to `config/secrets/` (`.yaml` optional) and prints the decrypted map as JSON.
+- `manifest.hosts.<host>.user` selects a `manifest.users` entry with `person`; `name` and `email` override the login account and contact address and default to `person` and the person's email. `authorizedUsers` only adds SSH keys to a host's account.
 
 `config/` is private and gitignored: keep it out of Git and never force-add it. Never store secret plaintext in `config/`: every `configRoot` override, including the one `ordo host deploy` adds, copies the tree into the world-readable Nix store and the remote-build closure, so secret material must stay ciphertext.
 

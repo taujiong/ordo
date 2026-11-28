@@ -1,6 +1,6 @@
 {
   lib,
-  host,
+  user,
   config,
   manifest,
   ...
@@ -20,7 +20,7 @@ in
           };
           api.dashboard = true;
           certificatesresolvers.cloudflare.acme = {
-            email = manifest.users.${host.primaryUser}.email;
+            email = user.email;
             dnschallenge.provider = "cloudflare";
           };
         };

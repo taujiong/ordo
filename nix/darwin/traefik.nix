@@ -1,9 +1,8 @@
 {
   lib,
   pkgs,
-  host,
+  user,
   config,
-  manifest,
   ...
 }:
 let
@@ -19,7 +18,7 @@ let
       http.tls.certresolver = "cloudflare";
     };
     certificatesResolvers.cloudflare.acme = {
-      email = manifest.users.${host.primaryUser}.email;
+      email = user.email;
       storage = "${dataDir}/acme.json";
       dnschallenge.provider = "cloudflare";
     };

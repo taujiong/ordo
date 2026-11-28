@@ -42,6 +42,11 @@ const isValidEmail = (value: string): boolean => EMAIL_PATTERN.test(value)
 const isValidUserKey = (name: string): boolean =>
   USER_PATTERN.test(name) && !String.endsWith('-')(name)
 
+const invalidUserKeyMessage = (name: string): string =>
+  `'${name}' is not a valid user identifier; expected at most 32 lowercase letters, digits, underscores, or internal hyphens, starting with a letter or underscore`
+
+const invalidEmailMessage = (value: string): string => `'${value}' is not a single email address`
+
 const isSingleLine = (value: string): boolean => !/[\r\n]/.test(value)
 
 const isValidSshPublicKey = (value: string): boolean =>
@@ -60,7 +65,9 @@ const sortedEntries = <A>(
  * express, so a broken reference fails while reading the manifest instead of
  * during evaluation of the generated Nix configuration:
  *
- * - `hosts.*.primaryUser` names a user that also owns the SSH key for deploys.
+ * - `hosts.*.user.person` names a user that also owns the SSH key for deploys;
+ *   `hosts.*.user.name` and `hosts.*.user.email` override the login account and
+ *   contact address, and must stay valid where they are set.
  * - `users.*.authorizedUsers` entries name users whose keys are merged into
  *   `authorized_keys`.
  * - Host and user names become Nix attribute names, directory names, and
@@ -81,7 +88,7 @@ export const validateManifest = (manifest: ManifestData): ReadonlyArray<Manifest
   if (users.length === 0) {
     issues.push({
       path: 'users',
-      message: 'defines no users, so no host can resolve a primaryUser',
+      message: 'defines no users, so no host can resolve its user',
     })
   }
 
@@ -95,10 +102,24 @@ export const validateManifest = (manifest: ManifestData): ReadonlyArray<Manifest
 
     // A manifest without users already reports that problem; repeating it for
     // every host would bury the actual cause.
-    if (knownUsers.size > 0 && !knownUsers.has(host.primaryUser)) {
+    if (knownUsers.size > 0 && !knownUsers.has(host.user.person)) {
       issues.push({
-        path: `hosts.${name}.primaryUser`,
-        message: `'${host.primaryUser}' is not defined in users`,
+        path: `hosts.${name}.user.person`,
+        message: `'${host.user.person}' is not defined in users`,
+      })
+    }
+
+    if (host.user.name !== undefined && !isValidUserKey(host.user.name)) {
+      issues.push({
+        path: `hosts.${name}.user.name`,
+        message: invalidUserKeyMessage(host.user.name),
+      })
+    }
+
+    if (host.user.email !== undefined && !isValidEmail(host.user.email)) {
+      issues.push({
+        path: `hosts.${name}.user.email`,
+        message: invalidEmailMessage(host.user.email),
       })
     }
   }
@@ -107,14 +128,14 @@ export const validateManifest = (manifest: ManifestData): ReadonlyArray<Manifest
     if (!isValidUserKey(name)) {
       issues.push({
         path: `users.${name}`,
-        message: `'${name}' is not a valid user identifier; expected at most 32 lowercase letters, digits, underscores, or internal hyphens, starting with a letter or underscore`,
+        message: invalidUserKeyMessage(name),
       })
     }
 
     if (!isValidEmail(user.email)) {
       issues.push({
         path: `users.${name}.email`,
-        message: `'${user.email}' is not a single email address`,
+        message: invalidEmailMessage(user.email),
       })
     }
 

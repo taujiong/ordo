@@ -1,7 +1,7 @@
 {
   lib,
-  host,
   pkgs,
+  user,
   manifest,
   ...
 }:
@@ -9,21 +9,12 @@
   # Use zsh as the default shell for the host's managed account.
   programs.zsh.enable = true;
 
-  users.users.${host.primaryUser} =
-    let
-      userData = manifest.users.${host.primaryUser};
-    in
-    {
-      home =
-        if pkgs.stdenv.hostPlatform.isDarwin then
-          "/Users/${host.primaryUser}"
-        else
-          "/home/${host.primaryUser}";
-      shell = pkgs.zsh;
-      openssh.authorizedKeys.keys = lib.unique (
-        map (allowedUser: manifest.users.${allowedUser}.sshPublicKey) (
-          userData.authorizedUsers ++ [ host.primaryUser ]
-        )
-      );
-    };
+  users.users.${user.name} = {
+    home = if pkgs.stdenv.hostPlatform.isDarwin then "/Users/${user.name}" else "/home/${user.name}";
+    shell = pkgs.zsh;
+    openssh.authorizedKeys.keys = lib.unique (
+      map (allowedUser: manifest.users.${allowedUser}.sshPublicKey) user.authorizedUsers
+      ++ [ user.sshPublicKey ]
+    );
+  };
 }

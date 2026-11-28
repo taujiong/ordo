@@ -1,16 +1,8 @@
+{ user, ... }:
 {
-  host,
-  manifest,
-  ...
-}:
-{
-  users.users.${host.primaryUser} =
-    let
-      userData = manifest.users.${host.primaryUser};
-    in
-    {
-      description = "${host.primaryUser} <${userData.email}>";
-      isNormalUser = true;
-      extraGroups = [ "wheel" ];
-    };
+  users.users.${user.name} = {
+    description = "${user.name} <${user.email}>";
+    isNormalUser = true;
+    extraGroups = [ "wheel" ];
+  };
 }

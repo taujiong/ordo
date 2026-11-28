@@ -1,6 +1,7 @@
 {
   lib,
   host,
+  user,
   config,
   manifest,
   ...
@@ -8,7 +9,7 @@
 {
   config = lib.mkIf config.boot.swraid.enable {
     boot.swraid.mdadmConf = ''
-      MAILADDR ${manifest.users.${host.primaryUser}.email}
+      MAILADDR ${user.email}
       MAILFROM ${host.name}.host@${manifest.static.network.domain}
     '';
 

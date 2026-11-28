@@ -35,7 +35,7 @@ it('reports a manifest without users instead of one issue per host', () => {
 
 it('reports host keys that are not DNS labels', () => {
   const hosts: ManifestData['hosts'] = {
-    UPPERCASE: { system: 'x86_64-linux', primaryUser: 'alice' },
+    UPPERCASE: { system: 'x86_64-linux', user: { person: 'alice' } },
   }
 
   expect(issuePaths(manifest({ hosts }))).toEqual(['hosts.UPPERCASE'])
@@ -52,7 +52,7 @@ it('reports user keys that are not portable account names', () => {
       [name]: { email: 'alice@example.com', sshPublicKey: SSH_KEY, authorizedUsers: [] },
     }
     const hosts: ManifestData['hosts'] = {
-      'intel-nixos': { system: 'x86_64-linux', primaryUser: name },
+      'intel-nixos': { system: 'x86_64-linux', user: { person: name } },
     }
 
     expect(issuePaths(manifest({ hosts, users })), label).toEqual([`users.${name}`])
@@ -64,7 +64,7 @@ it('reports users without a single valid email address', () => {
     alice: { email: 'not-an-email', sshPublicKey: SSH_KEY, authorizedUsers: [] },
   }
   const hosts: ManifestData['hosts'] = {
-    'intel-nixos': { system: 'x86_64-linux', primaryUser: 'alice' },
+    'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } },
   }
 
   expect(issuePaths(manifest({ hosts, users }))).toEqual(['users.alice.email'])
@@ -83,7 +83,7 @@ it('reports sshPublicKey values that are not single-line OpenSSH keys', () => {
       alice: { email: 'alice@example.com', sshPublicKey, authorizedUsers: [] },
     }
     const hosts: ManifestData['hosts'] = {
-      'intel-nixos': { system: 'x86_64-linux', primaryUser: 'alice' },
+      'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } },
     }
 
     expect(issuePaths(manifest({ hosts, users })), sshPublicKey).toEqual([
@@ -92,12 +92,31 @@ it('reports sshPublicKey values that are not single-line OpenSSH keys', () => {
   }
 })
 
-it('reports primaryUser references that are not defined in users', () => {
+it('reports user.person references that are not defined in users', () => {
   const hosts: ManifestData['hosts'] = {
-    'intel-nixos': { system: 'x86_64-linux', primaryUser: 'nobody' },
+    'intel-nixos': { system: 'x86_64-linux', user: { person: 'nobody' } },
   }
 
-  expect(issuePaths(manifest({ hosts }))).toEqual(['hosts.intel-nixos.primaryUser'])
+  expect(issuePaths(manifest({ hosts }))).toEqual(['hosts.intel-nixos.user.person'])
+})
+
+it('reports host account names that are not portable account names', () => {
+  const hosts: ManifestData['hosts'] = {
+    'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice', name: 'Alice' } },
+  }
+
+  expect(issuePaths(manifest({ hosts }))).toEqual(['hosts.intel-nixos.user.name'])
+})
+
+it('reports host email overrides that are not a single email address', () => {
+  const hosts: ManifestData['hosts'] = {
+    'm1-mac': {
+      system: 'aarch64-darwin',
+      user: { person: 'alice', name: 'alice', email: 'not-an-email' },
+    },
+  }
+
+  expect(issuePaths(manifest({ hosts }))).toEqual(['hosts.m1-mac.user.email'])
 })
 
 it('reports authorizedUsers entries that are not defined in users', () => {
@@ -109,7 +128,7 @@ it('reports authorizedUsers entries that are not defined in users', () => {
     },
   }
   const hosts: ManifestData['hosts'] = {
-    'intel-nixos': { system: 'x86_64-linux', primaryUser: 'alice' },
+    'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } },
   }
 
   expect(issuePaths(manifest({ hosts, users }))).toEqual(['users.alice.authorizedUsers[0]'])
@@ -117,23 +136,23 @@ it('reports authorizedUsers entries that are not defined in users', () => {
 
 it('reports issues in name order', () => {
   const hosts: ManifestData['hosts'] = {
-    nas: { system: 'x86_64-linux', primaryUser: 'nobody' },
-    'intel-nixos': { system: 'x86_64-linux', primaryUser: 'nobody' },
+    nas: { system: 'x86_64-linux', user: { person: 'nobody' } },
+    'intel-nixos': { system: 'x86_64-linux', user: { person: 'nobody' } },
   }
 
   expect(issuePaths(manifest({ hosts }))).toEqual([
-    'hosts.intel-nixos.primaryUser',
-    'hosts.nas.primaryUser',
+    'hosts.intel-nixos.user.person',
+    'hosts.nas.user.person',
   ])
 })
 
 it('formats one issue per line', () => {
   const hosts: ManifestData['hosts'] = {
-    'intel-nixos': { system: 'x86_64-linux', primaryUser: 'nobody' },
+    'intel-nixos': { system: 'x86_64-linux', user: { person: 'nobody' } },
   }
 
   expect(formatManifestIssues(validateManifest(manifest({ hosts })))).toBe(
-    "- hosts.intel-nixos.primaryUser: 'nobody' is not defined in users",
+    "- hosts.intel-nixos.user.person: 'nobody' is not defined in users",
   )
   expect(formatManifestIssues([])).toBe('')
 })

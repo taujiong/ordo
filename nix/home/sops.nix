@@ -7,6 +7,8 @@
   ...
 }:
 let
+  # Secrets belong to the person; the age key is a machine-local file named after the login
+  # account, so the two names are intentional.
   sshKey = "${config.home.homeDirectory}/.ssh/id_${user.name}";
   ageKey = "${config.xdg.configHome}/sops/age/keys.txt";
 in
@@ -16,7 +18,7 @@ in
   ];
 
   sops = {
-    defaultSopsFile = "${configRoot}/secrets/users/${user.name}.yaml";
+    defaultSopsFile = "${configRoot}/secrets/users/${user.person}.yaml";
     age.sshKeyPaths = [ sshKey ];
   };
 

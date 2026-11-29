@@ -13,7 +13,11 @@ it('formats issues with and without a path', () => {
     formatValidationIssues([
       { code: 'manifest-invalid', message: 'schema failure' },
       { code: 'manifest-invalid', path: 'hosts.intel-nixos', message: 'relation failure' },
-      { code: 'missing-file', path: '/repo/config/hosts/intel-nixos/default.nix', message: 'missing' },
+      {
+        code: 'missing-file',
+        path: '/repo/config/hosts/intel-nixos/default.nix',
+        message: 'missing',
+      },
     ]),
   ).toBe(
     '- schema failure\n- hosts.intel-nixos: relation failure\n- /repo/config/hosts/intel-nixos/default.nix: missing',

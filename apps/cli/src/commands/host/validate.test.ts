@@ -250,7 +250,8 @@ it.layer(CliTestLayer, { buildPerTest: true })('host validate command', (it) => 
         {
           code: 'unknown-host',
           host: 'sneaky',
-          message: "Host 'sneaky' is not in config/manifest.json. Known hosts: intel-nixos, m1-mac.",
+          message:
+            "Host 'sneaky' is not in config/manifest.json. Known hosts: intel-nixos, m1-mac.",
         },
       ])
     }),
@@ -279,7 +280,8 @@ it.layer(CliTestLayer, { buildPerTest: true })('host validate command', (it) => 
         {
           code: 'unknown-host',
           host: 'constructor',
-          message: "Host 'constructor' is not in config/manifest.json. Known hosts: intel-nixos, m1-mac.",
+          message:
+            "Host 'constructor' is not in config/manifest.json. Known hosts: intel-nixos, m1-mac.",
         },
       ])
     }),

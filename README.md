@@ -14,6 +14,7 @@ Ordo is an agent-driven, declarative build system for a personal homelab:
 - **Agent driven.** The repository documents its own conventions in its `AGENTS.md` files, and `ordo` gives an agent a thin, scriptable interface to Nix and OpenTofu.
 - **Declarative.** Desired state lives in `config/` and `opentofu/`; commands converge the machines to it instead of mutating them by hand.
 - **Reproducible.** A Nix flake and a pnpm workspace pin the toolchain through lockfiles; with the same `config/` inputs, the same repository renders the same environment.
+- **Starting point included.** `config-example/` is a tracked, sanitized configuration with two hosts, two users, and placeholder secrets.
 
 ## Quick Start
 
@@ -22,7 +23,7 @@ Ordo is an agent-driven, declarative build system for a personal homelab:
 - [Nix](https://nix.dev/install-nix) with [flakes](https://nix.dev/concepts/flakes) enabled.
 - [direnv](https://direnv.net/).
 - One of the supported systems: `aarch64-darwin`, `aarch64-linux`, or `x86_64-linux`.
-- A private `config/` tree at `./config`, which Git ignores: bring your own hosts, users, and secrets; a fresh clone cannot evaluate the flake or deploy until you provide it.
+- A `config/` tree at `./config` is optional for flake evaluation and guest bootstrap. Copy `config-example/` for a new workspace, or restore your private tree, when you are ready to validate or deploy. Git ignores it; the flake default is the example, and `ordo` injects `config/` with `--override-input`.
 
 The devShell provides the rest of the toolchain; use it rather than installing those tools separately.
 
@@ -31,11 +32,25 @@ The devShell provides the rest of the toolchain; use it rather than installing t
 ```bash
 git clone https://github.com/taujiong/ordo.git
 cd ordo
-# place the private config/ tree at ./config before direnv allow
 direnv allow
 pnpm bootstrap
+# Use `pnpm bootstrap --role author` instead when the private config/ is ready.
 ordo workspace status
 ```
+
+`pnpm bootstrap` installs dependencies, installs the Git hooks, and initializes OpenTofu as a guest: it skips the remote backend and does not read provider secrets. The author variant initializes the remote backend and injects the decrypted provider secrets; it needs the age key that decrypts `config/secrets/providers/opentofu.yaml`.
+
+### Configuration
+
+A **guest** starts from the tracked example; an **author** restores the private `config/` tree and initializes the remote OpenTofu backend.
+
+`config-example/` is the tracked, sanitized contract sample: two hosts (`intel-nixos`, `m1-mac`), two users (`alice`, `bob`), one optional Traefik route, and placeholder secrets. It is the flake default and is covered by the CLI test suite, so a contract change must update it in the same change.
+
+To start as a guest, copy it once before `config/` exists, then replace the domain, host names, users, SSH keys, age recipients, hardware placeholder, and every secret file. An author skips the copy and keeps the private tree. If you rename a host or user, rename the matching `hosts/<host>/`, `homes/<person>@<host>.json`, `secrets/hosts/<host>.yaml`, `secrets/users/<person>.yaml`, and `.sops.yaml` creation rule too. The required secret keys are listed in `config-example/README.md`.
+
+`ordo host validate` checks manifest references and required file existence; it does not decrypt secrets or evaluate Nix. Render the private tree with `nix flake check --all-systems --no-build --override-input configRoot path:$PWD/config`, and decrypt at least one sops file when you have the matching identity to prove the recipients work.
+
+Never commit `config/`, and never put real values or secret plaintext in `config-example/`. `config/` being Git-ignored is not encryption: every `configRoot` override copies the tree into the world-readable Nix store and the remote build closure, so every secret file must stay sops ciphertext.
 
 ## Explore with an Agent
 

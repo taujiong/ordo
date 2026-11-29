@@ -3,11 +3,11 @@
     "configRoot": {
       "flake": false,
       "locked": {
-        "path": "./config",
+        "path": "./config-example",
         "type": "path"
       },
       "original": {
-        "path": "./config",
+        "path": "./config-example",
         "type": "path"
       },
       "parent": []

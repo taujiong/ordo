@@ -1,10 +1,11 @@
 # Nix
 
-`nix/` renders `config/` into NixOS, nix-darwin, and home-manager configurations. The flake takes `configRoot` from `path:./config`; because that input sits inside the Git repository, Nix filters it through Git. Evaluate with `--override-input configRoot path:$PWD/config` so the private tree is visible.
+`nix/` renders `config/` into NixOS, nix-darwin, and home-manager configurations. The flake defaults `configRoot` to the tracked `path:./config-example`; a private tree is injected with `--override-input configRoot path:$PWD/config`. Because a path input inside the Git repository is filtered through Git, the override is also what makes the ignored private tree visible.
 
 ## Wiring
 
 - Modules are collected recursively from `common/`, `nixos/`, `darwin/`, and `home/`; there is no registry. A helper `.nix` file inside those trees is evaluated as a module, so keep helpers outside them.
+- `config-example/` is the tracked, sanitized sample and the default `configRoot`; keep it evaluable. When a module starts requiring a new host, home, or secret file, add it to the example in the same change.
 - System modules receive `lib` (with `lib.custom`), `manifest`, `configRoot`, `host`, and `user`; home modules receive `host`, `manifest`, `configRoot`, `user`, and home-manager's `lib`, which has no `lib.custom`. `flake.nix` resolves `hosts.<host>.user` against `manifest.users` once, so modules read the merged record; `host` carries no user spec, so `user` is the only source.
 - Modules under `nix/` read `config/` through `configRoot`, never a relative path; inside `config/hosts/<host>/`, relative imports such as `./host.json` are normal.
 - `config/hosts/<host>/default.nix` imports `host.json` with `lib.modules.importJSON`; the JSON is plain data, so keep `imports`, `mkIf`, and `mkForce` in the Nix file.
@@ -39,12 +40,16 @@ deploy-rs builds remotely and keeps `magicRollback` enabled; leave it that way.
 Run these from the repository root:
 
 ```bash
+# Tracked example (the flake default)
+nix flake check --all-systems --no-build
+
+# Private config
 nix flake check --all-systems --no-build --override-input configRoot path:$PWD/config
 nix eval --raw .#nixosConfigurations.<host>.config.system.build.toplevel.drvPath --override-input configRoot path:$PWD/config
 nix build --no-link .#nixosConfigurations.<host>.config.system.build.toplevel --override-input configRoot path:$PWD/config
 ```
 
-For a Darwin host, substitute `darwinConfigurations.<host>` in the `eval` and `build` commands. The `eval` checks evaluation without building; the build catches failures evaluation misses and needs a builder for the host's system.
+For a Darwin host, substitute `darwinConfigurations.<host>` in the `eval` and `build` commands. The `eval` checks evaluation without building; the build catches failures evaluation misses and needs a builder for the host's system. The example hosts are `intel-nixos` and `m1-mac`; omit the override to build the example.
 
 ## Traps
 

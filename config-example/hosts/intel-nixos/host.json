@@ -1,0 +1,32 @@
+{
+  "services": {
+    "tailscale": {
+      "enable": true
+    },
+    "traefik": {
+      "enable": true,
+      "dynamicConfigOptions": {
+        "http": {
+          "routers": {
+            "hello": {
+              "rule": "Host(`hello.example.com`)",
+              "service": "hello",
+              "entrypoints": ["https"]
+            }
+          },
+          "services": {
+            "hello": {
+              "loadbalancer": {
+                "servers": [
+                  {
+                    "url": "http://127.0.0.1:8080"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

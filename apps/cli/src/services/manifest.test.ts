@@ -371,12 +371,12 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
           email: 'alice@example.com',
           sshPublicKey:
             'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com',
-          authorizedUsers: ['alice'],
+          authorizedUsers: ['bob'],
         },
-        alice: {
-          email: 'alice@example.com',
+        bob: {
+          email: 'bob@example.com',
           sshPublicKey:
-            'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com',
+            'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIATZDBVpAns4Xi8Ehi7i5Q+WN8Wkfv6S5n7UNuK+SRhJ bob@example.com',
           authorizedUsers: [],
         },
       },

@@ -24,7 +24,7 @@ import type { ValidationIssue } from '#/utils/validate.ts'
 
 const runDeploy = Command.runWith(deployCommand, { version: '0.1.0' })
 
-const HOSTS = ['intel-nixos', 'm1-mac', 'nas']
+const HOSTS = ['intel-nixos', 'm1-mac', 'test-host']
 const MANIFEST_PATH = '/repo/config/manifest.json'
 
 const makeHostService = (validate: HostServiceApi['validate']): HostServiceApi =>
@@ -112,10 +112,10 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
       makeManifest(HOSTS),
     )(
       Effect.gen(function* () {
-        yield* runDeploy(['nas', '--', '--dry-activate'])
+        yield* runDeploy(['test-host', '--', '--dry-activate'])
 
         expect(calls[0]?.args).toEqual([
-          '.#nas',
+          '.#test-host',
           '--dry-activate',
           '--',
           '--override-input',
@@ -135,10 +135,10 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
       makeManifest(HOSTS),
     )(
       Effect.gen(function* () {
-        yield* runDeploy(['nas', '--', '--', '--impure'])
+        yield* runDeploy(['test-host', '--', '--', '--impure'])
 
         expect(calls[0]?.args).toEqual([
-          '.#nas',
+          '.#test-host',
           '--',
           '--override-input',
           'configRoot',
@@ -162,7 +162,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
 
         expectUserError(error)
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
-          "Host 'sneaky' is not in config/manifest.json. Known hosts: intel-nixos, m1-mac, nas.",
+          "Host 'sneaky' is not in config/manifest.json. Known hosts: intel-nixos, m1-mac, test-host.",
         )
         expect(calls).toHaveLength(0)
       }),
@@ -182,7 +182,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
 
         expectUserError(error)
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
-          "Host 'constructor' is not in config/manifest.json. Known hosts: intel-nixos, m1-mac, nas.",
+          "Host 'constructor' is not in config/manifest.json. Known hosts: intel-nixos, m1-mac, test-host.",
         )
         expect(calls).toHaveLength(0)
       }),

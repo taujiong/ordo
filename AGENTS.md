@@ -1,22 +1,22 @@
 # AGENTS.md
 
-Ordo is a personal, agent-driven homelab, not a product. `config/` is the desired state; `nix/` renders it into NixOS, nix-darwin, and home-manager configurations; `opentofu/` manages the registrar nameservers, Cloudflare DNS, and the Tailscale tailnet; `apps/cli/` provides the `ordo` CLI. Keep site-specific values in `config/`; the rest of the tree stays generic.
+Ordo is a personal, agent-driven homelab, not a product. `config/` is the desired state; `config-example/` is its tracked, sanitized reference; `nix/` renders it into NixOS, nix-darwin, and home-manager configurations; `opentofu/` manages the registrar nameservers, Cloudflare DNS, and the Tailscale tailnet; `apps/cli/` provides the `ordo` CLI. Keep site-specific values in `config/`; the rest of the tree stays generic.
 
 ## Map
 
 Read the mapped file before editing; the narrowest file that establishes the pattern is enough.
 
-| Task                                                          | Read                 |
-| ------------------------------------------------------------- | -------------------- |
-| Understand the system, or change `config/manifest.json`       | this file            |
-| Change Nix config, host data, or home data; deploy a host     | `nix/AGENTS.md`      |
-| Change infrastructure, DNS, or tailnet; run OpenTofu          | `opentofu/AGENTS.md` |
-| Add or change a workspace capability (CLI command or service) | `apps/cli/AGENTS.md` |
+| Task                                                                              | Read                 |
+| --------------------------------------------------------------------------------- | -------------------- |
+| Understand the system, change `config/manifest.json`, or update `config-example/` | this file            |
+| Change Nix config, host data, or home data; deploy a host                         | `nix/AGENTS.md`      |
+| Change infrastructure, DNS, or tailnet; run OpenTofu                              | `opentofu/AGENTS.md` |
+| Add or change a workspace capability (CLI command or service)                     | `apps/cli/AGENTS.md` |
 
 ## Workflow
 
 1. Make the smallest change that completes the task; leave unrelated code alone.
-2. Track new `.nix` files under `nix/` with `git add --intent-to-add`: the flake is Git-filtered, so Nix cannot see them otherwise. `apps/` and `opentofu/` read the working tree directly.
+2. Track new files under `nix/` and `config-example/` with `git add --intent-to-add`: the flake is Git-filtered, so Nix cannot see them otherwise. `apps/` and `opentofu/` read the working tree directly.
 3. Plan or preview the change; show the plan or activation impact and get explicit approval before any `deploy` or `apply`.
 4. Verify the change after a deploy or apply; report what you observed, not the exit code.
 5. Update agent-facing docs in the same change when commands, layout, or conventions change.
@@ -33,9 +33,12 @@ Read the mapped file before editing; the narrowest file that establishes the pat
 
 `config/` is private and gitignored: keep it out of Git and never force-add it. Never store secret plaintext in `config/`: every `configRoot` override, including the one `ordo host deploy` adds, copies the tree into the world-readable Nix store and the remote-build closure, so secret material must stay ciphertext.
 
+`config-example/` is the tracked, public counterpart: a sanitized two-host, two-user sample with placeholder secrets. It is the flake's default `configRoot` and must stay schema-valid and Nix-evaluable. When a manifest field, required file, or secret layout changes, update the example in the same change and run `pnpm exec vitest run --coverage` plus `nix flake check --all-systems --no-build`. Never put real values, secret plaintext, or private keys in it.
+
 ## Rules
 
 - Leave Git history, refs, remotes, pull requests, and working-tree changes to the user; act only when the user explicitly asks for that exact action in the current request. An approved plan or a request to start work is not commit approval: stage or mark intent-to-add only what evaluation or hook validation needs, then report the diff.
+- Treat `config-example/` as public: no real names, domains, keys, or secret plaintext.
 - Read secrets with `ordo secret decrypt <id>` only when the user asks; never copy its output into files, commits, logs, or messages.
 - Add a dependency, tool, directory, or abstraction only after a concrete need appears and the user approves.
 - Dependency and toolchain versions are human-decided; change them only when asked.
@@ -43,4 +46,4 @@ Read the mapped file before editing; the narrowest file that establishes the pat
 
 ## Verify
 
-`lefthook run pre-commit` covers formatting, lint, tests, and `tofu validate`; its file checks see only staged paths, and it does not evaluate Nix. For a `nix/` or `config/` change, run the flake check and, for a host change, the host build, both described in `nix/AGENTS.md`.
+`lefthook run pre-commit` covers formatting, lint, tests, and `tofu validate`; its file checks see only staged paths, and it does not evaluate Nix. For a `nix/`, `config/`, or `config-example/` change, run the flake check and, for a host change, the host build, both described in `nix/AGENTS.md`. The flake defaults to `config-example`; add `--override-input configRoot path:$PWD/config` to check the private tree.

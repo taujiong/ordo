@@ -15,7 +15,8 @@ import {
   UserNameSchema,
 } from '#/utils/common-schemas.ts'
 
-const SSH_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
+const SSH_KEY =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
 
 it.effect('EmailSchema accepts one address and rejects a malformed one', () =>
   Effect.gen(function* () {
@@ -62,9 +63,7 @@ it.effect('AccountNameSchema allows at most 32 characters', () =>
 
 it.effect('AccountNameSchema rejects a trailing hyphen and uppercase letters', () =>
   Effect.gen(function* () {
-    const trailingHyphen = yield* Schema.decodeEffect(AccountNameSchema)('alice-').pipe(
-      Effect.flip,
-    )
+    const trailingHyphen = yield* Schema.decodeEffect(AccountNameSchema)('alice-').pipe(Effect.flip)
     expect(trailingHyphen.message).toContain('is not a valid account name')
 
     const uppercase = yield* Schema.decodeEffect(AccountNameSchema)('Alice').pipe(Effect.flip)
@@ -74,11 +73,11 @@ it.effect('AccountNameSchema rejects a trailing hyphen and uppercase letters', (
 
 it.effect('SmtpUserSchema accepts a plain or email-style user name', () =>
   Effect.gen(function* () {
-    const plain = yield* Schema.decodeEffect(SmtpUserSchema)('resend')
-    expect(plain).toBe('resend')
+    const plain = yield* Schema.decodeEffect(SmtpUserSchema)('alice')
+    expect(plain).toBe('alice')
 
-    const emailStyle = yield* Schema.decodeEffect(SmtpUserSchema)('apikey@resend.dev')
-    expect(emailStyle).toBe('apikey@resend.dev')
+    const emailStyle = yield* Schema.decodeEffect(SmtpUserSchema)('alice@example.com')
+    expect(emailStyle).toBe('alice@example.com')
   }),
 )
 
@@ -90,7 +89,7 @@ it.effect('SmtpUserSchema rejects an empty, blank, or multiline user name', () =
     const blank = yield* Schema.decodeEffect(SmtpUserSchema)('   ').pipe(Effect.flip)
     expect(blank.message).toContain('expected a non-empty single-line SMTP user name')
 
-    const multiline = yield* Schema.decodeEffect(SmtpUserSchema)('resend\napikey').pipe(Effect.flip)
+    const multiline = yield* Schema.decodeEffect(SmtpUserSchema)('alice\nbob').pipe(Effect.flip)
     expect(multiline.message).toContain('expected a non-empty single-line SMTP user name')
   }),
 )
@@ -130,7 +129,9 @@ it.effect('DomainSchema rejects uppercase, single-label, and underscore names', 
     const singleLabel = yield* Schema.decodeEffect(DomainSchema)('localhost').pipe(Effect.flip)
     expect(singleLabel.message).toContain('expected a lowercase DNS name')
 
-    const underscore = yield* Schema.decodeEffect(DomainSchema)('example_com.test').pipe(Effect.flip)
+    const underscore = yield* Schema.decodeEffect(DomainSchema)('example_com.test').pipe(
+      Effect.flip,
+    )
     expect(underscore.message).toContain('expected a lowercase DNS name')
   }),
 )

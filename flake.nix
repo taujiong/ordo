@@ -1,6 +1,9 @@
 {
   inputs = {
-    configRoot.url = "path:./config";
+    # The tracked example is the default so a fresh clone renders and checks.
+    # A real workspace injects its private tree with `--override-input`; `ordo`
+    # adds that override for deploy.
+    configRoot.url = "path:./config-example";
     configRoot.flake = false;
 
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

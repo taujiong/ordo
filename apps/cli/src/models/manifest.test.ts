@@ -8,13 +8,14 @@ import * as Record from 'effect/Record'
 import { Manifest } from '#/models/manifest.ts'
 import type { ManifestData } from '#/models/manifest.ts'
 
-const SSH_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
+const SSH_KEY =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
 
 const validData: ManifestData = {
   home: { timeZone: 'UTC' },
   static: {
     network: { domain: 'example.com' },
-    smtp: { host: 'smtp.resend.com', user: 'resend', starttlsPort: 587 },
+    smtp: { host: 'smtp.example.com', user: 'alice', starttlsPort: 587 },
   },
   hosts: {
     'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } },
@@ -55,7 +56,7 @@ it.effect('builds pure host and user data', () =>
 
     expect(manifest.hostNames).toEqual(['intel-nixos', 'm1-mac'])
     expect(Array.sort(Record.keys(manifest.hosts), Order.String)).toEqual(['intel-nixos', 'm1-mac'])
-    expect(Array.sort(Record.keys(manifest.users), Order.String)).toEqual(['bob', 'alice'])
+    expect(Array.sort(Record.keys(manifest.users), Order.String)).toEqual(['alice', 'bob'])
     expect(manifest.home).toEqual(validData.home)
     expect(manifest.static).toEqual(validData.static)
 
@@ -119,8 +120,8 @@ it.effect('keeps a __proto__ user as an own registry entry', () =>
     expect(Object.getPrototypeOf(manifest.users)).toBe(Object.prototype)
     expect(Array.sort(Record.keys(manifest.users), Order.String)).toEqual([
       '__proto__',
-      'bob',
       'alice',
+      'bob',
     ])
     expect(Option.isSome(protoUser)).toBe(true)
     if (Option.isSome(protoUser)) {

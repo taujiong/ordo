@@ -1,0 +1,78 @@
+# Example configuration
+
+This directory is a tracked, sanitized template for `config/`. It contains no real
+hosts, keys, domains, or secrets. Never put personal data or secret plaintext here.
+
+## Use it
+
+Copy it once, before `config/` exists:
+
+```bash
+[ -e config ] && { echo 'config/ already exists'; exit 1; }
+cp -a config-example config
+```
+
+Then replace every placeholder before deploying:
+
+- `manifest.json`: domain, SMTP host and user, host names, user names, emails, SSH keys.
+- If you rename a host or user, rename the matching paths too: `hosts/<host>/`,
+  `homes/<person>@<host>.json`, `secrets/hosts/<host>.yaml`,
+  `secrets/users/<person>.yaml`, and the matching `creation_rules` entries in
+  `.sops.yaml`.
+- `.sops.yaml`: the Nix sops modules read the target identity from
+  `~/.ssh/id_<login>` through `sops.age.sshKeyPaths`, so derive host and user
+  recipients from the SSH public key whose private key is installed there:
+
+  ```bash
+  nix shell nixpkgs#ssh-to-age -c ssh-to-age -i ~/.ssh/id_alice.pub
+  ```
+
+  The OpenTofu provider file is different: `ordo` decrypts it locally with the
+  author's age key, so use that recipient for `secrets/providers/opentofu.yaml`.
+  The CLI reads that local key through `sops` (default
+  `~/.config/sops/age/keys.txt`, or `SOPS_AGE_KEY_FILE`). A standalone key from
+  `age-keygen` is not read on a host unless you also add `sops.age.keyFile` or
+  `sops.age.keyCmd`.
+
+- `hosts/intel-nixos/hardware.nix`: the placeholder root filesystem and boot loader.
+- `secrets/`: replace every placeholder file with sops ciphertext, for example:
+
+  ```bash
+  sops --config config/.sops.yaml --encrypt --in-place config/secrets/hosts/intel-nixos.yaml
+  ```
+
+  The keys below are the required contract; the example enables the services
+  that read them.
+
+After editing, run `ordo host validate`. It checks manifest references and the
+required host, home, and secret files, but it does not decrypt secrets or evaluate
+Nix. Render the private tree with:
+
+```bash
+nix flake check --all-systems --no-build --override-input configRoot path:$PWD/config
+```
+
+To render this example itself, run `nix flake check --all-systems --no-build`.
+
+## Required secret keys
+
+| File                              | Keys                                                                 |
+| --------------------------------- | -------------------------------------------------------------------- |
+| `secrets/hosts/intel-nixos.yaml`  | `smtp_password`, `tailscale_auth_key`, `cloudflare_api_token`        |
+| `secrets/hosts/m1-mac.yaml`       | `tailscale_auth_key`                                                 |
+| `secrets/users/alice.yaml`        | `github_authentication_only_token`                                   |
+| `secrets/users/bob.yaml`          | `github_authentication_only_token`                                   |
+| `secrets/providers/opentofu.yaml` | `AWS_ACCESS_KEY_ID`, `AWS_ENDPOINT_URL_S3`, `AWS_SECRET_ACCESS_KEY`, |
+|                                   | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`,                     |
+|                                   | `SPACESHIP_API_KEY`, `SPACESHIP_API_SECRET`,                         |
+|                                   | `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET`         |
+
+Only the NixOS host runs `msmtp`, so only `intel-nixos` needs `smtp_password`. The
+tracked example enables Tailscale on both hosts and Traefik on `intel-nixos`.
+
+## Keep it current
+
+`config-example/` is part of the repository contract. When `config/manifest.json`, the
+required config files, or the secret layout changes, update this directory in the same
+change and run the checks above. The example is intentionally small: two hosts, two
+users, one optional web route.

@@ -109,7 +109,7 @@ export const validateCommand = Command.make(
       description: 'Validate every host in the manifest',
     },
     {
-      command: `${Array.join(commandPath, ' ')} intel-nixos nas`,
+      command: `${Array.join(commandPath, ' ')} intel-nixos m1-mac`,
       description: 'Validate selected hosts',
     },
   ]),

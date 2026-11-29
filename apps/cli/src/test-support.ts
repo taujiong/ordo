@@ -127,12 +127,12 @@ export const makeManifestModel = (
 
 export const makeSecret = (decrypt: SecretApi['decrypt']) => Secret.of({ decrypt })
 
-/** A schema-valid manifest that mirrors the current `config/manifest.json` shape. */
+/** A schema-valid manifest used by CLI command tests. */
 export const validManifest: ManifestData = {
   home: { timeZone: 'UTC' },
   static: {
     network: { domain: 'example.com' },
-    smtp: { host: 'smtp.resend.com', user: 'resend', starttlsPort: 587 },
+    smtp: { host: 'smtp.example.com', user: 'alice', starttlsPort: 587 },
   },
   hosts: {
     'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } },

@@ -1,0 +1,25 @@
+# Placeholder recipients; replace them with real age recipients. See config-example/README.md.
+keys:
+  - &user_alice age15q5ju9kvm93ghfcmfuwm2jr7thglspt688hgs0mm73df02v3l9lqqunlg3
+  - &user_bob age1e93grg9m6duw9qztvw60k8kkpqexvmq4pelkluqp9v5hp9mmugrsx3f6e2
+creation_rules:
+  - path_regex: ^secrets/hosts/intel-nixos.yaml$
+    key_groups:
+      - age:
+          - *user_alice
+  - path_regex: ^secrets/hosts/m1-mac.yaml$
+    key_groups:
+      - age:
+          - *user_bob
+  - path_regex: ^secrets/providers/opentofu.yaml$
+    key_groups:
+      - age:
+          - *user_alice
+  - path_regex: ^secrets/users/alice.yaml$
+    key_groups:
+      - age:
+          - *user_alice
+  - path_regex: ^secrets/users/bob.yaml$
+    key_groups:
+      - age:
+          - *user_bob

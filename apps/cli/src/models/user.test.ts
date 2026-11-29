@@ -5,7 +5,8 @@ import * as Schema from 'effect/Schema'
 import { UserSchema } from '#/models/user.ts'
 import type { User } from '#/models/user.ts'
 
-const SSH_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
+const SSH_KEY =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
 
 it.effect('UserSchema decodes a valid user record', () =>
   Effect.gen(function* () {

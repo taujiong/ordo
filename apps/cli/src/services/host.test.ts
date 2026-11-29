@@ -12,7 +12,8 @@ import { UserServiceLive } from '#/services/user.ts'
 import { Workspace } from '#/services/workspace.ts'
 import { makeWorkspace } from '#/test-support.ts'
 
-const SSH_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
+const SSH_KEY =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
 
 interface HarnessApi {
   readonly missing: Set<string>
@@ -56,7 +57,7 @@ const manifestData = {
   home: { timeZone: 'UTC' },
   static: {
     network: { domain: 'example.com' },
-    smtp: { host: 'smtp.resend.com', user: 'resend', starttlsPort: 587 },
+    smtp: { host: 'smtp.example.com', user: 'alice', starttlsPort: 587 },
   },
   hosts: { 'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } } },
   users: {

@@ -6,7 +6,7 @@ import { StaticSchema } from '#/models/static.ts'
 
 const validStatic = {
   network: { domain: 'example.com' },
-  smtp: { host: 'smtp.resend.com', user: 'resend', starttlsPort: 587 },
+  smtp: { host: 'smtp.example.com', user: 'alice', starttlsPort: 587 },
 }
 
 it.effect('StaticSchema accepts a valid static record', () =>
@@ -31,10 +31,10 @@ it.effect('StaticSchema accepts an email-style smtp user', () =>
   Effect.gen(function* () {
     const value = yield* Schema.decodeEffect(StaticSchema)({
       ...validStatic,
-      smtp: { ...validStatic.smtp, user: 'apikey@resend.dev' },
+      smtp: { ...validStatic.smtp, user: 'alice@example.com' },
     })
 
-    expect(value.smtp.user).toBe('apikey@resend.dev')
+    expect(value.smtp.user).toBe('alice@example.com')
   }),
 )
 
@@ -48,7 +48,7 @@ it.effect('StaticSchema rejects an empty or multiline smtp user', () =>
 
     const multiline = yield* Schema.decodeEffect(StaticSchema)({
       ...validStatic,
-      smtp: { ...validStatic.smtp, user: 'resend\napikey' },
+      smtp: { ...validStatic.smtp, user: 'alice\nbob' },
     }).pipe(Effect.flip)
     expect(multiline.message).toContain('expected a non-empty single-line SMTP user name')
   }),

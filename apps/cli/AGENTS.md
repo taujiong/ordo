@@ -9,7 +9,7 @@
 - **Order from required to open-ended.** Put required positionals first and at most one `Argument.variadic` last. A single optional positional is the exception: it must be last and its absence must be unambiguous.
 - **Defaults and targets are explicit.** Make every default visible in `--help`; Effect CLI does not print flag defaults automatically. Derive defaults from stable inputs, and make the operand explicit unless the command is about the current context; if it is, name that context in the command.
 - **Forwarding is a boundary.** Give child-process arguments the trailing variadic. The first `--` ends CLI parsing; everything after it is passed through unchanged. When the child uses `--` itself, that separator belongs to the child: preserve it and document what it separates.
-- **Help and consistency are the contract.** Usage, descriptions, defaults, and examples must agree; examples must be runnable as written. Use the same name and value type for the same concept across commands, and use typed choices for finite sets.
+- **Help and consistency are the contract.** Usage, descriptions, defaults, and examples must agree; examples must be runnable as written. Use the same name and value type for the same concept across commands, and use typed choices for finite sets. Examples use the canonical `config-example` names: `intel-nixos`, `m1-mac`, `alice`, and `bob`.
 - `host validate [<hosts>...]` checks references across the whole manifest, then validates files for every host when no hosts are given, or only the listed hosts. It prints one pretty-printed JSON issue envelope on stdout when checks fail, prints nothing on success, and exits with code 1 through `CliError.UserError`. Manifest issues use `<manifest path>#<dotted path>`; file issues use absolute paths. `host deploy <host>` checks the manifest references and only its target host's files before invoking deploy-rs.
 
 ## Services and errors
@@ -26,6 +26,6 @@
 
 ## Tests
 
-- Tests are colocated `*.test.ts` files; `pnpm exec vitest run --coverage` runs them.
+- Tests are colocated `*.test.ts` files; `pnpm exec vitest run --coverage` runs them. `src/config-example.test.ts` validates the tracked example with the real services; keep it green when the config contract changes.
 - Coverage is enforced at 90% for statements, functions, branches, and lines over `apps/cli/src`; `bin/**`, existing command barrels, and `src/test-support.ts` are excluded, so add a new barrel to the exclusions or cover it.
 - oxlint is type-aware and type-checked; treefmt formats TypeScript with oxfmt.

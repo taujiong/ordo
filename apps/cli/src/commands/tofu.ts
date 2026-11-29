@@ -14,7 +14,7 @@ export const tofuCommand = Command.make(
     ),
     args: Argument.String('args').pipe(
       Argument.variadic(),
-      Argument.withDescription('Arguments forwarded to OpenTofu; precede flags with --'),
+      Argument.withDescription('Arguments forwarded to OpenTofu; put flags after --'),
     ),
   },
   ({ args, stage }) =>

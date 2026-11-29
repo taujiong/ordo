@@ -22,7 +22,10 @@ import {
 import type { RunnerCall, TofuCall } from '#/test-support.ts'
 
 const runBootstrap = Command.runWith(bootstrapCommand, { version: '0.1.0' })([])
-const runBootstrapAsAuthor = Command.runWith(bootstrapCommand, { version: '0.1.0' })(['author'])
+const runBootstrapAsAuthor = Command.runWith(bootstrapCommand, { version: '0.1.0' })([
+  '--role',
+  'author',
+])
 
 const withCliServices =
   (workspace: WorkspaceApi, runner: CommandRunnerApi, tofu: TofuApi) =>

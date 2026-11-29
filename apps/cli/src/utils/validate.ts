@@ -22,6 +22,11 @@ export const ValidationOutputSchema = Schema.Struct({
 
 export type ValidationOutput = typeof ValidationOutputSchema.Type
 
+export const unknownHostMessage =
+  (hostNames: ReadonlyArray<string>) =>
+  (name: string): string =>
+    `Host '${name}' is not in config/manifest.json. Known hosts: ${Array.join(hostNames, ', ')}.`
+
 export const formatValidationIssues = (issues: ReadonlyArray<ValidationIssue>): string =>
   Array.join(
     Array.map(issues, (issue) =>

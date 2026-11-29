@@ -6,9 +6,9 @@ The Cloudflare zone for `static.network.domain` must exist before the first `fou
 
 ## Workflow
 
-Use `ordo tofu <stage> ...` for `plan`, `apply`, and every command that reads state or providers: it runs in `opentofu/<stage>` and decrypts `config/secrets/providers/opentofu.yaml` into the child environment. Keep provider blocks empty. Initialize the backend once with `ordo workspace bootstrap author` before the first state command; the default `pnpm bootstrap` uses `guest` and skips the backend. The CLI needs an age key that decrypts the provider file, and the backend needs the `ordo` S3 bucket and its credentials; both are external to this repository.
+Use `ordo tofu <stage> ...` for `plan`, `apply`, and every command that reads state or providers: it runs in `opentofu/<stage>` and decrypts `config/secrets/providers/opentofu.yaml` into the child environment. Keep provider blocks empty. Initialize the backend once with `ordo workspace bootstrap --role author` before the first state command; the default `pnpm bootstrap` initializes as a guest and skips the backend. The CLI needs an age key that decrypts the provider file, and the backend needs the `ordo` S3 bucket and its credentials; both are external to this repository.
 
-1. Validate with `tofu -chdir=opentofu/<stage> validate`: it needs an initialized `.terraform/` (a `guest` bootstrap is enough) but no credentials.
+1. Validate with `tofu -chdir=opentofu/<stage> validate`: it needs an initialized `.terraform/` (the default guest bootstrap is enough) but no credentials.
 2. Plan with `ordo tofu <stage> plan` (the backend must be author-initialized); review the plan.
 3. After explicit approval, apply with `ordo tofu <stage> apply`; add `-- -auto-approve` in a non-interactive session, because OpenTofu prompts.
 4. Verify the resources the change affects: DNS answers, the device and its key in Tailscale, or the ACL policy in the admin console. Rerun `plan` and expect no changes.

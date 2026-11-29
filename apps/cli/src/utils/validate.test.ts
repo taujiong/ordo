@@ -2,7 +2,11 @@ import { expect, it } from '@effect/vitest'
 
 import { ManifestInvalid, ManifestUnreadable } from '#/services/manifest.ts'
 import { WorkspaceNotFound } from '#/services/workspace.ts'
-import { formatValidationIssues, issuesFromManifestError } from '#/utils/validate.ts'
+import {
+  formatValidationIssues,
+  issuesFromManifestError,
+  unknownHostMessage,
+} from '#/utils/validate.ts'
 
 it('formats issues with and without a path', () => {
   expect(
@@ -13,6 +17,12 @@ it('formats issues with and without a path', () => {
     ]),
   ).toBe(
     '- schema failure\n- hosts.intel-nixos: relation failure\n- /repo/config/hosts/intel-nixos/default.nix: missing',
+  )
+})
+
+it('formats an unknown host message with the known hosts', () => {
+  expect(unknownHostMessage(['intel-nixos', 'm1-mac'])('sneaky')).toBe(
+    "Host 'sneaky' is not in config/manifest.json. Known hosts: intel-nixos, m1-mac.",
   )
 })
 

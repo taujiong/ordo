@@ -10,7 +10,11 @@ import * as Schema from 'effect/Schema'
 import type { Manifest } from '#/models/manifest.ts'
 import { HostService } from '#/services/host.ts'
 import { ManifestService } from '#/services/manifest.ts'
-import { ValidationOutputSchema, issuesFromManifestError } from '#/utils/validate.ts'
+import {
+  ValidationOutputSchema,
+  issuesFromManifestError,
+  unknownHostMessage,
+} from '#/utils/validate.ts'
 import type { ValidationIssue } from '#/utils/validate.ts'
 
 const unknownHostIssues = (
@@ -24,7 +28,7 @@ const unknownHostIssues = (
           {
             code: 'unknown-host' as const,
             host: name,
-            message: `Host '${name}' is not in config/manifest.json. Known hosts: ${Array.join(manifest.hostNames, ', ')}.`,
+            message: unknownHostMessage(manifest.hostNames)(name),
           },
         ],
   )
@@ -56,7 +60,7 @@ export const validateCommand = Command.make(
   {
     hosts: Argument.String('hosts').pipe(
       Argument.variadic(),
-      Argument.withDescription('Hosts to validate (default: all hosts)'),
+      Argument.withDescription('Hosts to validate; omit to validate every host'),
     ),
   },
   ({ hosts }) =>

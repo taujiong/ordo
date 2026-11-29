@@ -1,5 +1,6 @@
-import * as Argument from 'effect/cli/Argument'
+import * as Array from 'effect/Array'
 import * as Command from 'effect/cli/Command'
+import * as Flag from 'effect/cli/Flag'
 import * as Effect from 'effect/Effect'
 
 import { CommandRunner } from '#/services/command-runner.ts'
@@ -12,10 +13,10 @@ const ROLES = ['author', 'guest'] as const
 export const bootstrapCommand = Command.make(
   'bootstrap',
   {
-    role: Argument.Literals('role', ROLES).pipe(
-      Argument.withDefault('guest'),
-      Argument.withDescription(
-        'author initializes the remote backend; guest skips it and only installs providers',
+    role: Flag.Literals('role', ROLES).pipe(
+      Flag.withDefault('guest'),
+      Flag.withDescription(
+        'author initializes the remote backend; guest skips it and only installs providers (default: guest)',
       ),
     ),
   },
@@ -40,4 +41,16 @@ export const bootstrapCommand = Command.make(
         yield* tofu.invokeTofu(stage, initArgs, { injectSecrets: role === 'author' })
       }
     }).pipe(Effect.mapError(toCliError)),
-).pipe(Command.withDescription('Initialize the workspace for development'))
+).pipe(
+  Command.withDescription('Initialize the workspace for development'),
+  Command.withExamples(({ commandPath }) => [
+    {
+      command: Array.join(commandPath, ' '),
+      description: 'Initialize as a guest and skip the remote backend',
+    },
+    {
+      command: `${Array.join(commandPath, ' ')} --role author`,
+      description: 'Initialize as the author and configure the remote backend',
+    },
+  ]),
+)

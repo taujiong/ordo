@@ -1,19 +1,17 @@
-import { hostname } from 'node:os'
-
 import * as Array from 'effect/Array'
 import * as Argument from 'effect/cli/Argument'
 import * as CliError from 'effect/cli/CliError'
 import * as Command from 'effect/cli/Command'
-import * as Flag from 'effect/cli/Flag'
 import * as Effect from 'effect/Effect'
 import * as Option from 'effect/Option'
+import * as String_ from 'effect/String'
 
 import { CommandRunner } from '#/services/command-runner.ts'
 import { HostService } from '#/services/host.ts'
 import { ManifestService } from '#/services/manifest.ts'
 import { Workspace } from '#/services/workspace.ts'
 import { toCliError } from '#/utils/error.ts'
-import { formatValidationIssues } from '#/utils/validate.ts'
+import { formatValidationIssues, unknownHostMessage } from '#/utils/validate.ts'
 
 const splitForwardedArgs = (args: ReadonlyArray<string>) => {
   const separator = args.indexOf('--')
@@ -30,21 +28,26 @@ const splitForwardedArgs = (args: ReadonlyArray<string>) => {
 export const deployCommand = Command.make(
   'deploy',
   {
-    host: Flag.String('host').pipe(
-      Flag.optional,
-      Flag.withDescription('Host to deploy (default: current hostname)'),
+    host: Argument.String('host').pipe(
+      Argument.withDescription('Host to deploy; must be a key in config/manifest.json'),
     ),
     args: Argument.String('args').pipe(
       Argument.variadic(),
       Argument.withDescription(
-        'Arguments forwarded to deploy-rs; precede them with --. For deploy-rs build arguments, use an extra -- (`-- -- --impure`)',
+        'Arguments forwarded to deploy-rs; put flags after --. Use a second -- before Nix build arguments',
       ),
     ),
   },
-  ({ args, host }) => {
-    const deployHost = Option.getOrElse(host, () => hostname())
+  ({ args, host }) =>
+    Effect.gen(function* () {
+      if (String_.startsWith('-')(host)) {
+        const message = 'Missing host before arguments. Usage: ordo host deploy <host> [<args>...].'
+        return yield* CliError.UserError.make({
+          cause: new Error(message),
+          userMessage: message,
+        })
+      }
 
-    return Effect.gen(function* () {
       const workspace = yield* Workspace
       const manifestService = yield* ManifestService
       const hostService = yield* HostService
@@ -54,12 +57,10 @@ export const deployCommand = Command.make(
       const configRootPath = yield* workspace.configRoot
       const manifest = yield* manifestService.manifest
 
-      const resolvedHost = manifest.resolveHost(deployHost)
+      const resolvedHost = manifest.resolveHost(host)
       if (Option.isNone(resolvedHost)) {
         return yield* CliError.UserError.make({
-          cause: new Error(
-            `Host '${deployHost}' is not in config/manifest.json. Known hosts: ${Array.join(manifest.hostNames, ', ')}. Pass --host <host> or add the host.`,
-          ),
+          cause: new Error(unknownHostMessage(manifest.hostNames)(host)),
         })
       }
 
@@ -70,8 +71,8 @@ export const deployCommand = Command.make(
         const reason = formatValidationIssues(issues)
         const summary =
           referenceIssues.length > 0
-            ? `Configuration validation failed before deploying '${deployHost}':`
-            : `Host '${deployHost}' failed validation:`
+            ? `Configuration validation failed before deploying '${host}':`
+            : `Host '${host}' failed validation:`
         const message = `${summary}\n${reason}`
 
         return yield* CliError.UserError.make({
@@ -83,7 +84,7 @@ export const deployCommand = Command.make(
       const forwarded = splitForwardedArgs(args)
       const configRoot = `path:${configRootPath}`
       const deployArgs = [
-        `.#${deployHost}`,
+        `.#${host}`,
         ...forwarded.deployArgs,
         '--',
         '--override-input',
@@ -98,18 +99,21 @@ export const deployCommand = Command.make(
         stdout: 'inherit',
         stderr: 'inherit',
       })
-    }).pipe(Effect.mapError(toCliError))
-  },
+    }).pipe(Effect.mapError(toCliError)),
 ).pipe(
-  Command.withDescription('Deploy the Nix configuration to a host (default: current hostname)'),
+  Command.withDescription('Deploy the Nix configuration to a host'),
   Command.withExamples(({ commandPath }) => [
     {
-      command: Array.join(commandPath, ' '),
-      description: 'Deploy the configuration of the current hostname',
+      command: `${Array.join(commandPath, ' ')} intel-nixos`,
+      description: 'Deploy the configuration of a host',
     },
     {
-      command: `${Array.join(commandPath, ' ')} --host <host> -- --dry-activate`,
-      description: 'Forward --dry-activate to deploy-rs for a specific host',
+      command: `${Array.join(commandPath, ' ')} intel-nixos -- --dry-activate`,
+      description: 'Preview a host activation with deploy-rs',
+    },
+    {
+      command: `${Array.join(commandPath, ' ')} intel-nixos -- -- --impure`,
+      description: 'Pass Nix build arguments after the deploy-rs separator',
     },
   ]),
 )

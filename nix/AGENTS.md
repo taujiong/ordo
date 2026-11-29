@@ -24,12 +24,12 @@
 
 ## Deploy and verify
 
-`ordo host deploy [--host <host>] [<args>...]` runs deploy-rs from the repository root and adds the `configRoot` override. The host defaults to `os.hostname()` and must equal a key in `manifest.hosts`; pass the key explicitly (`--host m1-mac`), because macOS often reports `m1-mac.local`, which is not the key. deploy-rs connects as the resolved login account (`hosts.<host>.user.name`, defaulting to `person`), so preflight with `ssh <account>@<host> true`.
+`ordo host deploy <host> [<args>...]` runs deploy-rs from the repository root and adds the `configRoot` override. The host must equal a key in `manifest.hosts`; a macOS hostname such as `m1-mac.local` is not a key. deploy-rs connects as the resolved login account (`hosts.<host>.user.name`, defaulting to `person`), so preflight with `ssh <account>@<host> true`.
 
 For a host's first deploy, follow the stage order in `opentofu/AGENTS.md`. SSH resolves non-local hosts to `<host>.host.<domain>` through the config from `nix/home/ssh.nix`; before that record exists, add a temporary `Host <host>` block with `HostName <address>` to `~/.ssh/config.local`, then remove it once `platform` creates the record. A non-NixOS target needs Nix installed because deploy-rs builds remotely.
 
-1. Preview the activation: `ordo host deploy --host <host> -- --dry-activate`, or state the exact impact. On Darwin, `--dry-activate` only proves the build; state the activation impact explicitly. Get the user's approval before the real deploy.
-2. Deploy: `ordo host deploy --host <host>`.
+1. Preview the activation: `ordo host deploy <host> -- --dry-activate`, or state the exact impact. On Darwin, `--dry-activate` only proves the build; state the activation impact explicitly. Get the user's approval before the real deploy.
+2. Deploy: `ordo host deploy <host>`.
 3. Verify on the host: check every service the change touches and `tailscale status`. On NixOS, check `systemctl --failed`; on Darwin, check the affected launchd service with `launchctl list | grep <label>` and the active generation with `nix-env -p /nix/var/nix/profiles/system --list-generations`. Report what you observed, not the exit code.
 
 deploy-rs builds remotely and keeps `magicRollback` enabled; leave it that way.

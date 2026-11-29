@@ -1,5 +1,3 @@
-import { hostname } from 'node:os'
-
 import { expect, it } from '@effect/vitest'
 import * as CliError from 'effect/cli/CliError'
 import * as Command from 'effect/cli/Command'
@@ -64,24 +62,43 @@ const recordRunner = (calls: RunnerCall[]): CommandRunnerApi =>
   )
 
 it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
-  it.effect('deploys the current hostname with the local config override', () => {
+  it.effect('deploys the named host with the local config override', () => {
     const calls: RunnerCall[] = []
     const workspace = makeWorkspace(Effect.succeed('/repo'))
-    const manifest = makeManifest([...HOSTS, hostname()])
 
     return withCliServices(
       workspace,
       recordRunner(calls),
-      manifest,
+      makeManifest(HOSTS),
     )(
       Effect.gen(function* () {
-        yield* runDeploy([])
+        yield* runDeploy(['intel-nixos'])
 
         expect(calls[0]).toMatchObject({
           command: 'deploy',
-          args: [`.#${hostname()}`, '--', '--override-input', 'configRoot', 'path:/repo/config'],
+          args: ['.#intel-nixos', '--', '--override-input', 'configRoot', 'path:/repo/config'],
           options: { cwd: '/repo' },
         })
+      }),
+    )
+  })
+
+  it.effect('rejects forwarded arguments without a host', () => {
+    const calls: RunnerCall[] = []
+
+    return withCliServices(
+      makeWorkspace(Effect.succeed('/repo')),
+      recordRunner(calls),
+      makeManifest(HOSTS),
+    )(
+      Effect.gen(function* () {
+        const error = yield* runDeploy(['--', '--dry-activate']).pipe(Effect.flip)
+
+        expectUserError(error)
+        expect(CliError.getUserMessage(error as CliError.CliError)).toBe(
+          'Missing host before arguments. Usage: ordo host deploy <host> [<args>...].',
+        )
+        expect(calls).toHaveLength(0)
       }),
     )
   })
@@ -95,7 +112,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
       makeManifest(HOSTS),
     )(
       Effect.gen(function* () {
-        yield* runDeploy(['--host', 'nas', '--', '--dry-activate'])
+        yield* runDeploy(['nas', '--', '--dry-activate'])
 
         expect(calls[0]?.args).toEqual([
           '.#nas',
@@ -118,7 +135,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
       makeManifest(HOSTS),
     )(
       Effect.gen(function* () {
-        yield* runDeploy(['--host', 'nas', '--', '--', '--impure'])
+        yield* runDeploy(['nas', '--', '--', '--impure'])
 
         expect(calls[0]?.args).toEqual([
           '.#nas',
@@ -141,7 +158,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
       makeManifest(HOSTS),
     )(
       Effect.gen(function* () {
-        const error = yield* runDeploy(['--host', 'sneaky']).pipe(Effect.flip)
+        const error = yield* runDeploy(['sneaky']).pipe(Effect.flip)
 
         expectUserError(error)
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
@@ -161,7 +178,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
       makeManifest(HOSTS),
     )(
       Effect.gen(function* () {
-        const error = yield* runDeploy(['--host', 'constructor']).pipe(Effect.flip)
+        const error = yield* runDeploy(['constructor']).pipe(Effect.flip)
 
         expectUserError(error)
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
@@ -196,7 +213,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
       hostService,
     )(
       Effect.gen(function* () {
-        const error = yield* runDeploy(['--host', 'intel-nixos']).pipe(Effect.flip)
+        const error = yield* runDeploy(['intel-nixos']).pipe(Effect.flip)
 
         expectUserError(error)
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
@@ -224,7 +241,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
       makeManifest(HOSTS, references),
     )(
       Effect.gen(function* () {
-        const error = yield* runDeploy(['--host', 'intel-nixos']).pipe(Effect.flip)
+        const error = yield* runDeploy(['intel-nixos']).pipe(Effect.flip)
 
         expectUserError(error)
         const message = CliError.getUserMessage(error as CliError.CliError)
@@ -247,7 +264,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
       makeManifest(HOSTS),
     )(
       Effect.gen(function* () {
-        const error = yield* runDeploy(['--host', 'intel-nixos']).pipe(Effect.flip)
+        const error = yield* runDeploy(['intel-nixos']).pipe(Effect.flip)
 
         expectUserError(error)
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(

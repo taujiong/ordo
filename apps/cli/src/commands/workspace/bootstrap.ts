@@ -26,7 +26,12 @@ export const bootstrapCommand = Command.make(
       const tofu = yield* Tofu
 
       const root = yield* workspace.root
-      yield* runner.execute('lefthook', ['install'], { cwd: root })
+      yield* runner.execute('lefthook', ['install'], {
+        cwd: root,
+        stdin: 'inherit',
+        stdout: 'inherit',
+        stderr: 'inherit',
+      })
 
       const initArgs =
         role === 'author' ? ['init', '-input=false'] : ['init', '-input=false', '-backend=false']

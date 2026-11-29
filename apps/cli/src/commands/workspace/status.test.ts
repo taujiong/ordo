@@ -20,6 +20,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace status command', (it) 
     const expected = { root: '/repo', gitHooksInstalled: true }
     const workspace = Workspace.of({
       root: Effect.succeed('/repo'),
+      configRoot: Effect.succeed('/repo/config'),
       status: Effect.succeed(expected),
     })
 
@@ -51,6 +52,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace status command', (it) 
     })
     const workspace = Workspace.of({
       root: Effect.succeed('/repo'),
+      configRoot: Effect.succeed('/repo/config'),
       status: Effect.fail(failure),
     })
 

@@ -94,6 +94,18 @@ it.layer(TestLayer, { buildPerTest: true })('Workspace', (it) => {
     }),
   )
 
+  it.effect('configRoot joins the git root with config', () =>
+    Effect.gen(function* () {
+      const harness = yield* Harness
+      setGitRoot(harness, '/repo\n')
+
+      const workspace = yield* Workspace
+      const configRoot = yield* workspace.configRoot
+
+      expect(configRoot).toBe('/repo/config')
+    }),
+  )
+
   it.effect('root resolves the git top level only once', () =>
     Effect.gen(function* () {
       const harness = yield* Harness

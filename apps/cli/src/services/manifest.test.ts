@@ -1,4 +1,5 @@
 import { expect, it } from '@effect/vitest'
+import * as Array from 'effect/Array'
 import * as Context from 'effect/Context'
 import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
@@ -6,9 +7,11 @@ import * as Layer from 'effect/Layer'
 import * as Path from 'effect/Path'
 import * as PlatformError from 'effect/PlatformError'
 import * as Schema from 'effect/Schema'
+import * as String from 'effect/String'
 
-import { Manifest, ManifestLive } from '#/services/manifest.ts'
-import type { ManifestData, ManifestInvalid, ManifestUnreadable } from '#/services/manifest.ts'
+import type { ManifestData } from '#/models/manifest.ts'
+import { ManifestService, ManifestLive } from '#/services/manifest.ts'
+import type { ManifestInvalid, ManifestUnreadable } from '#/services/manifest.ts'
 import { Workspace } from '#/services/workspace.ts'
 import type { WorkspaceNotFound } from '#/services/workspace.ts'
 import { makeWorkspace, validManifest } from '#/test-support.ts'
@@ -48,17 +51,13 @@ const FileSystemLive = Layer.effect(
   }),
 )
 
-const TestLayer = Layer.provideMerge(
-  ManifestLive,
-  Layer.provideMerge(
-    FileSystemLive,
-    Layer.mergeAll(
-      Path.layer,
-      Layer.succeed(Workspace, makeWorkspace(Effect.succeed('/repo'))),
-      HarnessLive,
-    ),
-  ),
+const BaseLayer = Layer.mergeAll(
+  Path.layer,
+  Layer.succeed(Workspace, makeWorkspace(Effect.succeed('/repo'))),
+  HarnessLive,
 )
+const FileSystemProvided = Layer.provideMerge(FileSystemLive, BaseLayer)
+const TestLayer = Layer.provideMerge(ManifestLive, FileSystemProvided)
 
 const toJsonString = (value: unknown): Effect.Effect<string> =>
   Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(value).pipe(Effect.orDie)
@@ -104,8 +103,8 @@ const expectSchemaInvalid = (manifest: unknown, description: string) =>
     const text = yield* toJsonString(manifest)
     readText(harness, text)
 
-    const service = yield* Manifest
-    const error = yield* service.hosts.pipe(Effect.flip)
+    const service = yield* ManifestService
+    const error = yield* service.manifest.pipe(Effect.flip)
 
     expect(error._tag, description).toBe('ManifestInvalid')
     expect(error.message, description).toContain(MANIFEST_PATH)
@@ -117,10 +116,10 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       yield* readManifest(harness)
 
-      const manifest = yield* Manifest
-      const hosts = yield* manifest.hosts
+      const service = yield* ManifestService
+      const manifest = yield* service.manifest
 
-      expect(hosts).toEqual(['intel-nixos', 'm1-mac'])
+      expect(manifest.hostNames).toEqual(['intel-nixos', 'm1-mac'])
       expect(harness.readPaths).toEqual([MANIFEST_PATH])
     }),
   )
@@ -130,12 +129,12 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       yield* readManifest(harness)
 
-      const manifest = yield* Manifest
-      const first = yield* manifest.hosts
-      const second = yield* manifest.hosts
+      const service = yield* ManifestService
+      const first = yield* service.manifest
+      const second = yield* service.manifest
 
-      expect(first).toEqual(['intel-nixos', 'm1-mac'])
-      expect(second).toEqual(first)
+      expect(first.hostNames).toEqual(['intel-nixos', 'm1-mac'])
+      expect(second).toBe(first)
       expect(harness.readPaths).toEqual([MANIFEST_PATH])
     }),
   )
@@ -145,11 +144,29 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       readText(harness, 'not json')
 
-      const manifest = yield* Manifest
-      const error = yield* manifest.hosts.pipe(Effect.flip)
+      const service = yield* ManifestService
+      const error = yield* service.manifest.pipe(Effect.flip)
 
       expectManifestInvalid(error)
       expect(error.message).toContain(MANIFEST_PATH)
+    }),
+  )
+
+  it.effect('reports schema issues with manifest paths', () =>
+    Effect.gen(function* () {
+      const harness = yield* Harness
+      yield* readManifest(harness, { ...validManifest, home: { timeZone: 'Mars/Olympus' } })
+
+      const service = yield* ManifestService
+      const error = yield* service.manifest.pipe(Effect.flip)
+
+      expect(expectManifestInvalid(error).issues).toEqual([
+        {
+          code: 'manifest-invalid',
+          path: `${MANIFEST_PATH}#home.timeZone`,
+          message: 'expected an IANA time zone',
+        },
+      ])
     }),
   )
 
@@ -230,7 +247,66 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
     expectSchemaInvalid({ ...validManifest, extra: true }, 'an excess property'),
   )
 
-  it.effect('reports unresolved user.person references as ManifestInvalid', () => {
+  it.effect('reports empty hosts and users', () => {
+    const manifest: ManifestData = {
+      ...validManifest,
+      hosts: {},
+      users: {},
+    }
+
+    return Effect.gen(function* () {
+      const harness = yield* Harness
+      yield* readManifest(harness, manifest)
+
+      const service = yield* ManifestService
+      const model = yield* service.manifest
+      const issues = yield* service.validate(model)
+
+      expect(issues).toEqual([
+        {
+          code: 'manifest-invalid',
+          path: `${MANIFEST_PATH}#hosts`,
+          message: 'defines no hosts, so no configuration can be rendered',
+        },
+        {
+          code: 'manifest-invalid',
+          path: `${MANIFEST_PATH}#users`,
+          message: 'defines no users, so no host can resolve its user',
+        },
+      ])
+    })
+  })
+
+  it.effect('reports only the missing users registry when hosts are defined', () => {
+    const manifest: ManifestData = {
+      ...validManifest,
+      users: {},
+    }
+
+    return Effect.gen(function* () {
+      const harness = yield* Harness
+      yield* readManifest(harness, manifest)
+
+      const service = yield* ManifestService
+      const model = yield* service.manifest
+      const issues = yield* service.validate(model)
+
+      expect(issues).toEqual([
+        {
+          code: 'manifest-invalid',
+          path: `${MANIFEST_PATH}#users`,
+          message: 'defines no users, so no host can resolve its user',
+        },
+      ])
+      expect(
+        Array.some(issues, (issue) =>
+          String.startsWith(`${MANIFEST_PATH}#hosts.`)(issue.path ?? ''),
+        ),
+      ).toBe(false)
+    })
+  })
+
+  it.effect('reports unresolved user.person references', () => {
     const manifest: ManifestData = {
       ...validManifest,
       hosts: { 'intel-nixos': { system: 'x86_64-linux', user: { person: 'nobody' } } },
@@ -240,16 +316,21 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       yield* readManifest(harness, manifest)
 
-      const service = yield* Manifest
-      const error = yield* service.hosts.pipe(Effect.flip)
+      const service = yield* ManifestService
+      const model = yield* service.manifest
+      const issues = yield* service.validate(model)
 
-      expect(expectManifestInvalid(error).reason).toContain(
-        "hosts.intel-nixos.user.person: 'nobody' is not defined in users",
-      )
+      expect(issues).toEqual([
+        {
+          code: 'manifest-invalid',
+          path: `${MANIFEST_PATH}#hosts.intel-nixos.user.person`,
+          message: "'nobody' is not defined in users",
+        },
+      ])
     })
   })
 
-  it.effect('reports unresolved authorizedUsers references as ManifestInvalid', () => {
+  it.effect('reports unresolved authorizedUsers references', () => {
     const manifest: ManifestData = {
       ...validManifest,
       hosts: { 'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } } },
@@ -267,12 +348,49 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       yield* readManifest(harness, manifest)
 
-      const service = yield* Manifest
-      const error = yield* service.hosts.pipe(Effect.flip)
+      const service = yield* ManifestService
+      const model = yield* service.manifest
+      const issues = yield* service.validate(model)
 
-      expect(expectManifestInvalid(error).reason).toContain(
-        "users.alice.authorizedUsers[0]: 'nobody' is not defined in users",
-      )
+      expect(issues).toEqual([
+        {
+          code: 'manifest-invalid',
+          path: `${MANIFEST_PATH}#users.alice.authorizedUsers[0]`,
+          message: "'nobody' is not defined in users",
+        },
+      ])
+    })
+  })
+
+  it.effect('accepts authorizedUsers that reference a defined user', () => {
+    const manifest: ManifestData = {
+      ...validManifest,
+      hosts: { 'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } } },
+      users: {
+        alice: {
+          email: 'alice@example.com',
+          sshPublicKey:
+            'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com',
+          authorizedUsers: ['alice'],
+        },
+        alice: {
+          email: 'alice@example.com',
+          sshPublicKey:
+            'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com',
+          authorizedUsers: [],
+        },
+      },
+    }
+
+    return Effect.gen(function* () {
+      const harness = yield* Harness
+      yield* readManifest(harness, manifest)
+
+      const service = yield* ManifestService
+      const model = yield* service.manifest
+      const issues = yield* service.validate(model)
+
+      expect(issues).toEqual([])
     })
   })
 
@@ -281,8 +399,8 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       readUnreadable(harness)
 
-      const service = yield* Manifest
-      const error = yield* service.hosts.pipe(Effect.flip)
+      const service = yield* ManifestService
+      const error = yield* service.manifest.pipe(Effect.flip)
 
       expect(error._tag).toBe('ManifestUnreadable')
       expect(error.message).toContain('Failed to read the manifest')

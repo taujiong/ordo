@@ -28,6 +28,7 @@ export type WorkspaceStatus = typeof WorkspaceStatus.Type
 
 export interface WorkspaceApi {
   readonly root: Effect.Effect<string, WorkspaceNotFound>
+  readonly configRoot: Effect.Effect<string, WorkspaceNotFound>
   readonly status: Effect.Effect<WorkspaceStatus, WorkspaceNotFound>
 }
 
@@ -73,6 +74,8 @@ export const WorkspaceLive = Layer.effect(
     // Resolve lazily and once so unrelated commands never spawn git.
     const root = yield* Effect.cached(resolveRoot)
 
+    const configRoot = yield* Effect.cached(Effect.map(root, (found) => path.join(found, 'config')))
+
     const status = Effect.gen(function* () {
       const cwd = yield* root
       // `check-install` is a probe: a non-zero exit or a missing lefthook means
@@ -85,6 +88,6 @@ export const WorkspaceLive = Layer.effect(
       return { root: cwd, gitHooksInstalled }
     })
 
-    return Workspace.of({ root, status })
+    return Workspace.of({ root, configRoot, status })
   }),
 )

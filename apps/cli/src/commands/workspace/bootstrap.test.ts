@@ -64,7 +64,12 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
         expect(
           Array.map(runnerCalls, (call) => `${call.command} ${Array.join(call.args, ' ')}`),
         ).toEqual(['lefthook install'])
-        expect(runnerCalls[0]?.options).toMatchObject({ cwd: '/repo' })
+        expect(runnerCalls[0]?.options).toMatchObject({
+          cwd: '/repo',
+          stdin: 'inherit',
+          stdout: 'inherit',
+          stderr: 'inherit',
+        })
         expect(tofuCalls).toEqual([
           {
             stage: 'foundation',

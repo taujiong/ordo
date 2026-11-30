@@ -6,7 +6,6 @@
 }:
 let
   authKeyFile = config.sops.secrets.tailscale_auth_key.path;
-  advertiseExitNodeFlag = lib.optionalString config.custom.tailscale.advertiseExitNode " --advertise-exit-node";
 in
 {
   options.custom.tailscale = {
@@ -31,6 +30,7 @@ in
 
     launchd.daemons.tailscaled-autoconnect = {
       # sops-install-secrets is a separate launchd job and may still be decrypting.
+      # `tailscale up` rejects an omitted non-default setting; pass the flag explicitly.
       script = ''
         waited=0
         while [ ! -r ${authKeyFile} ] && [ "$waited" -lt 60 ]; do
@@ -41,9 +41,8 @@ in
           echo "tailscaled-autoconnect: ${authKeyFile} is not readable" >&2
           exit 1
         fi
-        exec tailscale up --auth-key="file:${authKeyFile}" --hostname=${host.name}${advertiseExitNodeFlag}
+        exec ${lib.getExe config.services.tailscale.package} up --auth-key="file:${authKeyFile}" --hostname=${host.name} --advertise-exit-node=${lib.boolToString config.custom.tailscale.advertiseExitNode}
       '';
-      path = [ config.services.tailscale.package ];
       serviceConfig = {
         RunAtLoad = true;
         KeepAlive.SuccessfulExit = false;

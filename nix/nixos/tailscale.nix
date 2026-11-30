@@ -20,7 +20,9 @@
         enable = true;
         openFirewall = true;
         useRoutingFeatures = "both";
-        extraUpFlags = lib.optional config.custom.tailscale.advertiseExitNode "--advertise-exit-node" ++ [
+        # Always pass the flag: `tailscale up` rejects an omitted non-default setting.
+        extraUpFlags = [
+          "--advertise-exit-node=${lib.boolToString config.custom.tailscale.advertiseExitNode}"
           "--hostname=${host.name}"
         ];
         authKeyFile = config.sops.secrets.tailscale_auth_key.path;

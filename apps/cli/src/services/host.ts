@@ -38,16 +38,10 @@ export const HostServiceLive = Layer.effect(
 
     const resolveNixConfigFile = (host: Host) => resolveFile(['hosts', host.name, 'default.nix'])
 
-    const resolveHostJsonFile = (host: Host) => resolveFile(['hosts', host.name, 'host.json'])
-
     const validate = (manifest: Manifest, host: Host) =>
       Effect.gen(function* () {
         const issues: Array<ValidationIssue> = []
-        const files = [
-          yield* resolveNixConfigFile(host),
-          yield* resolveHostJsonFile(host),
-          yield* resolveSecretFile(host),
-        ]
+        const files = [yield* resolveNixConfigFile(host), yield* resolveSecretFile(host)]
 
         for (const file of files) {
           const exists = yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false))

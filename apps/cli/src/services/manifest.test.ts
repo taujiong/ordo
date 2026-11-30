@@ -14,7 +14,7 @@ import { ManifestService, ManifestLive } from '#/services/manifest.ts'
 import type { ManifestInvalid, ManifestUnreadable } from '#/services/manifest.ts'
 import { Workspace } from '#/services/workspace.ts'
 import type { WorkspaceNotFound } from '#/services/workspace.ts'
-import { makeWorkspace, validManifest } from '#/test-support.ts'
+import { makeWorkspace, nixosHost, validManifest } from '#/test-support.ts'
 
 const MANIFEST_PATH = '/repo/config/manifest.json'
 
@@ -237,7 +237,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
     expectSchemaInvalid(
       {
         ...validManifest,
-        hosts: { 'intel-nixos': { system: 'mips-linux', user: { person: 'alice' } } },
+        hosts: { 'intel-nixos': { ...nixosHost('alice'), system: 'mips-linux' } },
       },
       'an unsupported host system',
     ),
@@ -309,7 +309,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
   it.effect('reports unresolved user.person references', () => {
     const manifest: ManifestData = {
       ...validManifest,
-      hosts: { 'intel-nixos': { system: 'x86_64-linux', user: { person: 'nobody' } } },
+      hosts: { 'intel-nixos': nixosHost('nobody') },
     }
 
     return Effect.gen(function* () {
@@ -333,7 +333,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
   it.effect('reports unresolved authorizedUsers references', () => {
     const manifest: ManifestData = {
       ...validManifest,
-      hosts: { 'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } } },
+      hosts: { 'intel-nixos': nixosHost('alice') },
       users: {
         alice: {
           email: 'alice@example.com',
@@ -365,7 +365,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
   it.effect('accepts authorizedUsers that reference a defined user', () => {
     const manifest: ManifestData = {
       ...validManifest,
-      hosts: { 'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } } },
+      hosts: { 'intel-nixos': nixosHost('alice') },
       users: {
         alice: {
           email: 'alice@example.com',

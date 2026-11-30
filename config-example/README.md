@@ -19,14 +19,15 @@ Then replace every placeholder before deploying:
   `homes/<person>@<host>.nix`, `secrets/hosts/<host>.yaml`,
   `secrets/users/<person>.yaml`, and the matching `creation_rules` entries in
   `.sops.yaml`.
-- `host.json` contains only `custom.*` options. Service switches default to false
-  but are set explicitly for every host: `openssh`, `tailscale`, and `traefik` on
-  both systems, plus `msmtp`, `smartd`, `postgresql`, and `vaultwarden` on NixOS.
-  Boolean flags are required and have no default: `tailscale.advertiseExitNode` in
-  `host.json` and `custom.nix.injectAccessTokens` in the home `.nix` file. Native
-  NixOS, nix-darwin, and home-manager settings belong in
-  `hosts/<host>/default.nix` or `homes/<person>@<host>.nix`; the home `.nix` file
-  also holds the home `custom.*` options.
+- `manifest.json` carries every `custom.*` option: `hosts.<host>.nixSystemConfigurations`
+  for system services and `hosts.<host>.user.nixHomeConfigurations` for home
+  options. Every option is required and the schema has no defaults, so each host
+  lists the full surface its system supports: `openssh`, `tailscale`, and
+  `traefik` on both systems, plus `msmtp`, `smartd`, `postgresql`, and
+  `vaultwarden` on NixOS. Native NixOS, nix-darwin, and home-manager settings
+  belong in `hosts/<host>/default.nix` or `homes/<person>@<host>.nix`; the home
+  `.nix` file is mandatory but carries only native settings such as
+  `home.stateVersion`.
 - `.sops.yaml`: the Nix sops modules read the target identity from
   `~/.ssh/id_<login>` through `sops.age.sshKeyPaths`, so derive host and user
   recipients from the SSH public key whose private key is installed there:
@@ -53,8 +54,8 @@ Then replace every placeholder before deploying:
   that read them.
 
 After editing, run `ordo host validate`. It checks manifest references and the
-required host, home, and secret files, but it does not decrypt secrets or evaluate
-Nix. Render the private tree with:
+required host Nix, home Nix, and secret files, but it does not decrypt secrets or
+evaluate Nix. Render the private tree with:
 
 ```bash
 nix flake check --all-systems --no-build --override-input configRoot path:$PWD/config
@@ -83,5 +84,7 @@ smartd on `intel-nixos`; PostgreSQL and Vaultwarden stay disabled.
 
 `config-example/` is part of the repository contract. When `config/manifest.json`, the
 required config files, or the secret layout changes, update this directory in the same
-change and run the checks above. The example is intentionally small: two hosts, two
+change and run the checks above. `pnpm exec vitest run --coverage` also evaluates this
+example with `nix` and compares the `custom.*` option keys and types with
+`apps/cli/src/models/nix.ts`. The example is intentionally small: two hosts, two
 users, one optional web route.

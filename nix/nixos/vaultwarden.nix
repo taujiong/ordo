@@ -61,7 +61,7 @@ in
       };
     };
 
-    custom.restic = {
+    internal.restic = {
       paths = [ dataDir ];
       # Regenerated on demand (icon_cache) or holds incomplete uploads (tmp).
       exclude = [

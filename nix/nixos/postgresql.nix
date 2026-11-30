@@ -21,7 +21,7 @@ in
       };
     };
 
-    custom.restic = {
+    internal.restic = {
       paths = [ dumpDir ];
       # The server is socket-only with peer auth, so the dump must run as the postgres OS user.
       prepareCommand = ''

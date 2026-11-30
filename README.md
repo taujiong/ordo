@@ -10,7 +10,7 @@ Ordo is an agent-driven, declarative build system for a personal homelab:
 
 ## Features
 
-- **Single source of truth.** `config/manifest.json` defines hosts, users, and static settings once and drives Nix, OpenTofu, and the `ordo` CLI.
+- **Single source of truth.** `config/manifest.json` defines hosts, users, static settings, and Nix service options once and drives Nix, OpenTofu, and the `ordo` CLI.
 - **Agent driven.** The repository documents its own conventions in its `AGENTS.md` files, and `ordo` gives an agent a thin, scriptable interface to Nix and OpenTofu.
 - **Declarative.** Desired state lives in `config/` and `opentofu/`; commands converge the machines to it instead of mutating them by hand.
 - **Reproducible.** A Nix flake and a pnpm workspace pin the toolchain through lockfiles; with the same `config/` inputs, the same repository renders the same environment.
@@ -44,7 +44,7 @@ ordo workspace status
 
 A **guest** starts from the tracked example; an **author** restores the private `config/` tree and initializes the remote OpenTofu backend.
 
-`config-example/` is the tracked, sanitized contract sample: two hosts (`intel-nixos`, `m1-mac`), two users (`alice`, `bob`), one optional Traefik route, and placeholder secrets. It is the flake default and is covered by the CLI test suite, so a contract change must update it in the same change.
+`config-example/` is the tracked, sanitized contract sample: two hosts (`intel-nixos`, `m1-mac`), two users (`alice`, `bob`), one optional Traefik route, and placeholder secrets. It is the flake default and is covered by the CLI test suite, so a contract change must update it in the same change. Every Nix service option is explicit in the manifest: the CLI schema has no defaults, and a vitest compares the schemas with the evaluated Nix option trees.
 
 To start as a guest, copy it once before `config/` exists, then replace the domain, host names, users, SSH keys, age recipients, hardware placeholder, and every secret file. An author skips the copy and keeps the private tree. If you rename a host or user, rename the matching `hosts/<host>/`, `homes/<person>@<host>.nix`, `secrets/hosts/<host>.yaml`, `secrets/users/<person>.yaml`, and `.sops.yaml` creation rule too. The required secret keys are listed in `config-example/README.md`.
 

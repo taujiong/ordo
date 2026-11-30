@@ -46,6 +46,7 @@
 
       # A host stores only a user spec; resolve it against the person registry so every
       # module sees one record with the login account (`name`) and contact address.
+      # Keep this resolution in sync with apps/cli/src/utils/nix-schema.nix.
       resolveUser =
         hostName:
         let
@@ -54,7 +55,7 @@
         in
         person
         // {
-          inherit (spec) person;
+          inherit (spec) person nixHomeConfigurations;
           name = spec.name or spec.person;
           email = spec.email or person.email;
         };
@@ -101,6 +102,8 @@
             home-manager.darwinModules.home-manager
             sops-nix.darwinModules.sops
             sharedHomeManagerConfigurations
+            # The manifest owns the custom options; the host module owns native settings.
+            ({ host, ... }: { custom = host.nixSystemConfigurations; })
             "${configRoot}/hosts/${hostName}"
           ]
           ++ (lib.custom.module.collectNixModules "common")
@@ -123,6 +126,8 @@
             home-manager.nixosModules.home-manager
             sops-nix.nixosModules.sops
             sharedHomeManagerConfigurations
+            # The manifest owns the custom options; the host module owns native settings.
+            ({ host, ... }: { custom = host.nixSystemConfigurations; })
             "${configRoot}/hosts/${hostName}"
           ]
           ++ (lib.custom.module.collectNixModules "common")

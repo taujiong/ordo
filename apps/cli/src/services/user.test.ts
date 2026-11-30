@@ -9,7 +9,7 @@ import type { Host } from '#/models/host.ts'
 import type { User } from '#/models/user.ts'
 import { UserService, UserServiceLive } from '#/services/user.ts'
 import { Workspace } from '#/services/workspace.ts'
-import { makeWorkspace } from '#/test-support.ts'
+import { makeWorkspace, nixosHost } from '#/test-support.ts'
 
 const SSH_KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
@@ -45,11 +45,7 @@ const BaseLayer = Layer.mergeAll(
 const FileSystemProvided = Layer.provideMerge(FileSystemLive, BaseLayer)
 const TestLayer = Layer.provideMerge(UserServiceLive, FileSystemProvided)
 
-const host: Host = {
-  name: 'intel-nixos',
-  system: 'x86_64-linux',
-  user: { person: 'alice' },
-}
+const host: Host = { name: 'intel-nixos', ...nixosHost('alice') }
 
 const user: User = {
   name: 'alice',

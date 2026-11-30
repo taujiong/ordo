@@ -203,11 +203,10 @@ export class Manifest {
       ),
     )
 
+    // Copy every host field: Nix reads the raw JSON, so a dropped field would make
+    // the CLI model and the rendered configuration disagree.
     const hosts: Readonly<Record<string, Host>> = Record.fromEntries(
-      Array.map(
-        Record.toEntries(data.hosts),
-        ([name, host]) => [name, { name, system: host.system, user: host.user }] as const,
-      ),
+      Array.map(Record.toEntries(data.hosts), ([name, host]) => [name, { ...host, name }] as const),
     )
 
     return new Manifest({

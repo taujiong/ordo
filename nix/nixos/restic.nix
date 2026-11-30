@@ -5,10 +5,10 @@
   ...
 }:
 let
-  prepareCommand = lib.trim config.custom.restic.prepareCommand;
+  prepareCommand = lib.trim config.internal.restic.prepareCommand;
 in
 {
-  options.custom.restic = {
+  options.internal.restic = {
     repository = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -46,12 +46,12 @@ in
     };
   };
 
-  config = lib.mkIf (config.custom.restic.repository != null) {
+  config = lib.mkIf (config.internal.restic.repository != null) {
     services.restic.backups.local = {
-      repository = config.custom.restic.repository;
+      repository = config.internal.restic.repository;
       passwordFile = config.sops.secrets.restic_password.path;
-      paths = config.custom.restic.paths;
-      exclude = config.custom.restic.exclude;
+      paths = config.internal.restic.paths;
+      exclude = config.internal.restic.exclude;
       initialize = true;
       runCheck = true;
       checkOpts = [ "--read-data-subset=10%" ];
@@ -73,9 +73,9 @@ in
     };
 
     systemd.services.restic-backups-local = {
-      requires = config.custom.restic.units;
-      after = config.custom.restic.units;
-      unitConfig.RequiresMountsFor = config.custom.restic.requiresMountsFor;
+      requires = config.internal.restic.units;
+      after = config.internal.restic.units;
+      unitConfig.RequiresMountsFor = config.internal.restic.requiresMountsFor;
     };
 
     sops.secrets = {

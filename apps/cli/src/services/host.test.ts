@@ -10,7 +10,7 @@ import { Manifest } from '#/models/manifest.ts'
 import { HostService, HostServiceLive } from '#/services/host.ts'
 import { UserServiceLive } from '#/services/user.ts'
 import { Workspace } from '#/services/workspace.ts'
-import { makeWorkspace } from '#/test-support.ts'
+import { makeWorkspace, nixosHost } from '#/test-support.ts'
 
 const SSH_KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
@@ -47,11 +47,7 @@ const FileSystemProvided = Layer.provideMerge(FileSystemLive, BaseLayer)
 const UserProvided = Layer.provideMerge(UserServiceLive, FileSystemProvided)
 const TestLayer = Layer.provideMerge(HostServiceLive, UserProvided)
 
-const host: Host = {
-  name: 'intel-nixos',
-  system: 'x86_64-linux',
-  user: { person: 'alice' },
-}
+const host: Host = { name: 'intel-nixos', ...nixosHost('alice') }
 
 const manifestData = {
   home: { timeZone: 'UTC' },
@@ -59,7 +55,7 @@ const manifestData = {
     network: { domain: 'example.com' },
     smtp: { host: 'smtp.example.com', user: 'alice', starttlsPort: 587 },
   },
-  hosts: { 'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } } },
+  hosts: { 'intel-nixos': nixosHost('alice') },
   users: {
     alice: {
       email: 'alice@example.com',
@@ -100,27 +96,15 @@ it.layer(TestLayer, { buildPerTest: true })('HostService', (it) => {
     }),
   )
 
-  it.effect('reports host.json and host secret files individually', () =>
+  it.effect('reports the host secret independently', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
       const service = yield* HostService
       const manifest = yield* Manifest.fromUnknown(manifestData)
 
-      harness.missing.add('/repo/config/hosts/intel-nixos/host.json')
-      const hostJsonIssues = yield* service.validate(manifest, host)
-      expect(hostJsonIssues).toEqual([
-        {
-          code: 'missing-file',
-          host: 'intel-nixos',
-          path: '/repo/config/hosts/intel-nixos/host.json',
-          message: 'required file is missing',
-        },
-      ])
-
-      harness.missing.clear()
       harness.missing.add('/repo/config/secrets/hosts/intel-nixos.yaml')
-      const secretIssues = yield* service.validate(manifest, host)
-      expect(secretIssues).toEqual([
+      const issues = yield* service.validate(manifest, host)
+      expect(issues).toEqual([
         {
           code: 'missing-file',
           host: 'intel-nixos',
@@ -128,6 +112,19 @@ it.layer(TestLayer, { buildPerTest: true })('HostService', (it) => {
           message: 'required file is missing',
         },
       ])
+    }),
+  )
+
+  it.effect('ignores a leftover host.json', () =>
+    Effect.gen(function* () {
+      const harness = yield* Harness
+      harness.missing.add('/repo/config/hosts/intel-nixos/host.json')
+
+      const service = yield* HostService
+      const manifest = yield* Manifest.fromUnknown(manifestData)
+
+      const issues = yield* service.validate(manifest, host)
+      expect(issues).toEqual([])
     }),
   )
 

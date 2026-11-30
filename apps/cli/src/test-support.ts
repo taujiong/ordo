@@ -127,6 +127,44 @@ export const makeManifestModel = (
 
 export const makeSecret = (decrypt: SecretApi['decrypt']) => Secret.of({ decrypt })
 
+/** The home-manager `custom.*` options used by host fixtures. */
+export const homeConfig = (globalPackages: ReadonlyArray<string> = []) => ({
+  nix: { injectAccessTokens: true },
+  ecmascript: { globalPackages },
+})
+
+/** The NixOS `custom.*` options used by host fixtures. */
+export const nixosSystemConfig = () => ({
+  msmtp: { enable: true },
+  openssh: { enable: true },
+  postgresql: { enable: false },
+  smartd: { enable: true },
+  tailscale: { enable: true, advertiseExitNode: true },
+  traefik: { enable: false, dynamicConfigOptions: {} },
+  vaultwarden: { enable: false },
+})
+
+/** The nix-darwin `custom.*` options used by host fixtures. */
+export const darwinSystemConfig = () => ({
+  openssh: { enable: true },
+  tailscale: { enable: true, advertiseExitNode: true },
+  traefik: { enable: false, dynamicConfigOptions: {} },
+})
+
+/** A schema-valid Linux host record used by manifest and service fixtures. */
+export const nixosHost = (person: string) => ({
+  system: 'x86_64-linux' as const,
+  nixSystemConfigurations: nixosSystemConfig(),
+  user: { person, nixHomeConfigurations: homeConfig() },
+})
+
+/** A schema-valid Darwin host record used by manifest and service fixtures. */
+export const darwinHost = (person: string) => ({
+  system: 'aarch64-darwin' as const,
+  nixSystemConfigurations: darwinSystemConfig(),
+  user: { person, nixHomeConfigurations: homeConfig() },
+})
+
 /** A schema-valid manifest used by CLI command tests. */
 export const validManifest: ManifestData = {
   home: { timeZone: 'UTC' },
@@ -135,11 +173,11 @@ export const validManifest: ManifestData = {
     smtp: { host: 'smtp.example.com', user: 'alice', starttlsPort: 587 },
   },
   hosts: {
-    'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } },
+    'intel-nixos': nixosHost('alice'),
     'm1-mac': {
-      system: 'aarch64-darwin',
+      ...darwinHost('alice'),
       user: {
-        person: 'alice',
+        ...darwinHost('alice').user,
         name: 'alice',
         email: 'alice@example.com',
       },

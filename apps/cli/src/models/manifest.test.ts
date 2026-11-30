@@ -7,6 +7,7 @@ import * as Record from 'effect/Record'
 
 import { Manifest } from '#/models/manifest.ts'
 import type { ManifestData } from '#/models/manifest.ts'
+import { darwinHost, homeConfig, nixosHost } from '#/test-support.ts'
 
 const SSH_KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
@@ -18,11 +19,11 @@ const validData: ManifestData = {
     smtp: { host: 'smtp.example.com', user: 'alice', starttlsPort: 587 },
   },
   hosts: {
-    'intel-nixos': { system: 'x86_64-linux', user: { person: 'alice' } },
+    'intel-nixos': nixosHost('alice'),
     'm1-mac': {
-      system: 'aarch64-darwin',
+      ...darwinHost('alice'),
       user: {
-        person: 'alice',
+        ...darwinHost('alice').user,
         name: 'alice',
         email: 'alice@example.com',
       },
@@ -66,7 +67,7 @@ it.effect('builds pure host and user data', () =>
 
     expect(intelNixos.name).toBe('intel-nixos')
     expect(intelNixos.system).toBe('x86_64-linux')
-    expect(intelNixos.user).toEqual({ person: 'alice' })
+    expect(intelNixos.user).toEqual({ person: 'alice', nixHomeConfigurations: homeConfig() })
     expect(m1Mac.user.name).toBe('alice')
     expect(m1Mac.user.email).toBe('alice@example.com')
   }),
@@ -144,7 +145,7 @@ it.effect('rejects an invalid host name in the record key', () =>
   Effect.gen(function* () {
     const error = yield* resolveManifest({
       ...validData,
-      hosts: { Bad_Host: { system: 'x86_64-linux', user: { person: 'alice' } } },
+      hosts: { Bad_Host: nixosHost('alice') },
     }).pipe(Effect.flip)
 
     expect(error.issues).toEqual([
@@ -176,7 +177,9 @@ it.effect('reports key and value issues together', () =>
   Effect.gen(function* () {
     const error = yield* resolveManifest({
       ...validData,
-      hosts: { Bad_Host: { system: 'mips-linux', user: { person: 'alice' } } },
+      hosts: {
+        Bad_Host: { ...nixosHost('alice'), system: 'mips-linux' },
+      },
     }).pipe(Effect.flip)
 
     expect(error.issues).toEqual([
@@ -192,11 +195,51 @@ it.effect('reports key and value issues together', () =>
   }),
 )
 
+it.effect('reports a missing platform option once', () =>
+  Effect.gen(function* () {
+    const host = nixosHost('alice')
+    const { msmtp: _msmtp, ...incomplete } = host.nixSystemConfigurations
+    const error = yield* resolveManifest({
+      ...validData,
+      hosts: { 'intel-nixos': { ...host, nixSystemConfigurations: incomplete } },
+    }).pipe(Effect.flip)
+
+    expect(error.issues).toEqual([
+      {
+        path: 'hosts.intel-nixos.nixSystemConfigurations.msmtp',
+        message: 'Missing key',
+      },
+    ])
+  }),
+)
+
+it.effect('reports a NixOS-only option on a Darwin host once', () =>
+  Effect.gen(function* () {
+    const host = darwinHost('alice')
+    const error = yield* resolveManifest({
+      ...validData,
+      hosts: {
+        'm1-mac': {
+          ...host,
+          nixSystemConfigurations: { ...host.nixSystemConfigurations, msmtp: { enable: true } },
+        },
+      },
+    }).pipe(Effect.flip)
+
+    expect(error.issues).toEqual([
+      {
+        path: 'hosts.m1-mac.nixSystemConfigurations.msmtp',
+        message: 'Expected no excess property',
+      },
+    ])
+  }),
+)
+
 it.effect('formats unusual record keys as bracketed path segments', () =>
   Effect.gen(function* () {
     const error = yield* resolveManifest({
       ...validData,
-      hosts: { 'Bad.Host': { system: 'x86_64-linux', user: { person: 'alice' } } },
+      hosts: { 'Bad.Host': nixosHost('alice') },
     }).pipe(Effect.flip)
 
     expect(error.issues).toEqual([
@@ -244,7 +287,7 @@ it.effect('rejects a missing user reference only when the service validates rela
   Effect.gen(function* () {
     const manifest = yield* resolveManifest({
       ...validData,
-      hosts: { 'intel-nixos': { system: 'x86_64-linux', user: { person: 'nobody' } } },
+      hosts: { 'intel-nixos': nixosHost('nobody') },
     })
 
     expect(Option.isNone(manifest.resolveUser('nobody'))).toBe(true)

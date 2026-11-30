@@ -1,6 +1,6 @@
 # OpenTofu
 
-`opentofu/` holds two independent root modules with separate state, both reading `config/manifest.json` directly. `foundation` manages resources that must exist before any host; `platform` manages resources that require every manifest host in the tailnet.
+`opentofu/` holds two independent root modules with separate state, both reading `config/manifest.json` directly. `foundation` manages resources that must exist before any host; `platform` manages resources that require every manifest host in the tailnet. It enables exit-node routes only for hosts whose `hosts.<host>.nixSystemConfigurations.tailscale.advertiseExitNode` is true; setting the flag to false removes the host's exit-node route resource on the next apply.
 
 The Cloudflare zone for `static.network.domain` must exist before the first `foundation` apply; `foundation` points the registrar at the zone's nameservers. Apply `foundation` before the first host deploy, and apply `platform` only after every manifest host has joined the tailnet.
 

@@ -6,9 +6,25 @@
 }:
 let
   authKeyFile = config.sops.secrets.tailscale_auth_key.path;
+  advertiseExitNodeFlag = lib.optionalString config.custom.tailscale.advertiseExitNode " --advertise-exit-node";
 in
 {
-  config = lib.mkIf config.services.tailscale.enable {
+  options.custom.tailscale = {
+    enable = lib.mkEnableOption "the ordo-managed Tailscale service";
+
+    advertiseExitNode = lib.mkOption {
+      type = lib.types.bool;
+      description = "Advertise this host as a Tailscale exit node.";
+    };
+  };
+
+  config = lib.mkIf config.custom.tailscale.enable {
+    services = {
+      tailscale = {
+        enable = true;
+      };
+    };
+
     environment.systemPackages = [
       config.services.tailscale.package
     ];
@@ -25,7 +41,7 @@ in
           echo "tailscaled-autoconnect: ${authKeyFile} is not readable" >&2
           exit 1
         fi
-        exec tailscale up --auth-key="file:${authKeyFile}" --hostname=${host.name} --advertise-exit-node
+        exec tailscale up --auth-key="file:${authKeyFile}" --hostname=${host.name}${advertiseExitNodeFlag}
       '';
       path = [ config.services.tailscale.package ];
       serviceConfig = {

@@ -46,7 +46,7 @@ A **guest** starts from the tracked example; an **author** restores the private 
 
 `config-example/` is the tracked, sanitized contract sample: two hosts (`intel-nixos`, `m1-mac`), two users (`alice`, `bob`), one optional Traefik route, and placeholder secrets. It is the flake default and is covered by the CLI test suite, so a contract change must update it in the same change.
 
-To start as a guest, copy it once before `config/` exists, then replace the domain, host names, users, SSH keys, age recipients, hardware placeholder, and every secret file. An author skips the copy and keeps the private tree. If you rename a host or user, rename the matching `hosts/<host>/`, `homes/<person>@<host>.json`, `secrets/hosts/<host>.yaml`, `secrets/users/<person>.yaml`, and `.sops.yaml` creation rule too. The required secret keys are listed in `config-example/README.md`.
+To start as a guest, copy it once before `config/` exists, then replace the domain, host names, users, SSH keys, age recipients, hardware placeholder, and every secret file. An author skips the copy and keeps the private tree. If you rename a host or user, rename the matching `hosts/<host>/`, `homes/<person>@<host>.nix`, `secrets/hosts/<host>.yaml`, `secrets/users/<person>.yaml`, and `.sops.yaml` creation rule too. The required secret keys are listed in `config-example/README.md`.
 
 `ordo host validate` checks manifest references and required file existence; it does not decrypt secrets or evaluate Nix. Render the private tree with `nix flake check --all-systems --no-build --override-input configRoot path:$PWD/config`, and decrypt at least one sops file when you have the matching identity to prove the recipients work.
 

@@ -6,7 +6,7 @@
   ...
 }:
 let
-  cfg = config.services.traefik;
+  cfg = config.custom.traefik;
   format = pkgs.formats.toml { };
   dataDir = "/var/lib/traefik";
   port = 443;
@@ -28,8 +28,8 @@ let
   dynamicConfigFile = format.generate "traefik-dynamic.toml" cfg.dynamicConfigOptions;
 in
 {
-  options.services.traefik = {
-    enable = lib.mkEnableOption "Traefik web server";
+  options.custom.traefik = {
+    enable = lib.mkEnableOption "the ordo-managed Traefik service";
 
     dynamicConfigOptions = lib.mkOption {
       description = "Dynamic configuration for Traefik.";

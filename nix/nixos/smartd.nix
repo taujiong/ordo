@@ -2,20 +2,27 @@
   lib,
   host,
   user,
+  config,
   manifest,
   ...
 }:
 {
-  services = {
-    smartd = {
-      enable = lib.mkDefault true;
-      notifications.mail = {
+  options.custom.smartd = {
+    enable = lib.mkEnableOption "the ordo-managed smartd service and its mail notifications";
+  };
+
+  config = lib.mkIf config.custom.smartd.enable {
+    services = {
+      smartd = {
         enable = true;
-        sender = "${host.name}.host@${manifest.static.network.domain}";
-        recipient = user.email;
+        notifications.mail = {
+          enable = config.custom.msmtp.enable;
+          sender = "${host.name}.host@${manifest.static.network.domain}";
+          recipient = user.email;
+        };
+        # -n standby,q avoids waking idle HDDs on each poll; ignored for NVMe.
+        defaults.autodetected = "-a -n standby,q";
       };
-      # -n standby,q avoids waking idle HDDs on each poll; ignored for NVMe.
-      defaults.autodetected = "-a -n standby,q";
     };
   };
 }

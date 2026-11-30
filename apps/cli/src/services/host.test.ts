@@ -134,7 +134,7 @@ it.layer(TestLayer, { buildPerTest: true })('HostService', (it) => {
   it.effect('delegates the home and user secret checks to UserService', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
-      harness.missing.add('/repo/config/homes/alice@intel-nixos.json')
+      harness.missing.add('/repo/config/homes/alice@intel-nixos.nix')
       harness.missing.add('/repo/config/secrets/users/alice.yaml')
 
       const service = yield* HostService
@@ -145,7 +145,7 @@ it.layer(TestLayer, { buildPerTest: true })('HostService', (it) => {
         {
           code: 'missing-file',
           host: 'intel-nixos',
-          path: '/repo/config/homes/alice@intel-nixos.json',
+          path: '/repo/config/homes/alice@intel-nixos.nix',
           message: 'required file is missing',
         },
         {

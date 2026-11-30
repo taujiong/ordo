@@ -8,9 +8,14 @@ let
   dumpDir = "/var/backup/postgresql";
 in
 {
-  config = lib.mkIf config.services.postgresql.enable {
+  options.custom.postgresql = {
+    enable = lib.mkEnableOption "the ordo-managed PostgreSQL service";
+  };
+
+  config = lib.mkIf config.custom.postgresql.enable {
     services = {
       postgresql = {
+        enable = true;
         # Socket-only: an empty `listen_addresses` disables all IP interfaces.
         settings.listen_addresses = lib.mkForce "";
       };

@@ -68,10 +68,10 @@ it.layer(TestLayer, { buildPerTest: true })('UserService', (it) => {
     }),
   )
 
-  it.effect('reports a missing home file individually', () =>
+  it.effect('reports a missing home Nix file individually', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
-      harness.missing.add('/repo/config/homes/alice@intel-nixos.json')
+      harness.missing.add('/repo/config/homes/alice@intel-nixos.nix')
 
       const service = yield* UserService
       const issues = yield* service.validate(host, user)
@@ -80,7 +80,7 @@ it.layer(TestLayer, { buildPerTest: true })('UserService', (it) => {
         {
           code: 'missing-file',
           host: 'intel-nixos',
-          path: '/repo/config/homes/alice@intel-nixos.json',
+          path: '/repo/config/homes/alice@intel-nixos.nix',
           message: 'required file is missing',
         },
       ])
@@ -106,10 +106,10 @@ it.layer(TestLayer, { buildPerTest: true })('UserService', (it) => {
     }),
   )
 
-  it.effect('reports a missing home file and user secret', () =>
+  it.effect('reports a missing home Nix file and user secret', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
-      harness.missing.add('/repo/config/homes/alice@intel-nixos.json')
+      harness.missing.add('/repo/config/homes/alice@intel-nixos.nix')
       harness.missing.add('/repo/config/secrets/users/alice.yaml')
 
       const service = yield* UserService
@@ -119,7 +119,7 @@ it.layer(TestLayer, { buildPerTest: true })('UserService', (it) => {
         {
           code: 'missing-file',
           host: 'intel-nixos',
-          path: '/repo/config/homes/alice@intel-nixos.json',
+          path: '/repo/config/homes/alice@intel-nixos.nix',
           message: 'required file is missing',
         },
         {

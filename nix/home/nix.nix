@@ -1,6 +1,17 @@
-{ config, ... }:
 {
-  sops = {
+  lib,
+  config,
+  ...
+}:
+{
+  options.custom.nix = {
+    injectAccessTokens = lib.mkOption {
+      type = lib.types.bool;
+      description = "Inject the GitHub token into nix.conf as an access token.";
+    };
+  };
+
+  config.sops = lib.mkIf config.custom.nix.injectAccessTokens {
     secrets = {
       nix_github_token = {
         key = "github_authentication_only_token";

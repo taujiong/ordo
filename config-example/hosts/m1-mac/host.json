@@ -1,7 +1,14 @@
 {
-  "services": {
-    "tailscale": {
+  "custom": {
+    "openssh": {
       "enable": true
+    },
+    "tailscale": {
+      "enable": true,
+      "advertiseExitNode": true
+    },
+    "traefik": {
+      "enable": false
     }
   }
 }

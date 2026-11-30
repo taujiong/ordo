@@ -7,6 +7,7 @@
   ...
 }:
 {
+  # `boot.swraid.enable` is install-time state from disko or hardware.nix, not a custom switch.
   config = lib.mkIf config.boot.swraid.enable {
     boot.swraid.mdadmConf = ''
       MAILADDR ${user.email}

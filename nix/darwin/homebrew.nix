@@ -2,7 +2,6 @@
 {
   homebrew = {
     enable = true;
-
     global = {
       autoUpdate = false;
     };

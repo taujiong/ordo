@@ -1,5 +1,6 @@
 {
   lib,
+  pkgs,
   user,
   config,
   manifest,
@@ -9,9 +10,20 @@ let
   port = 443;
 in
 {
-  config = lib.mkIf config.services.traefik.enable {
+  options.custom.traefik = {
+    enable = lib.mkEnableOption "the ordo-managed Traefik service";
+
+    dynamicConfigOptions = lib.mkOption {
+      type = (pkgs.formats.toml { }).type;
+      default = { };
+      description = "Traefik dynamic configuration.";
+    };
+  };
+
+  config = lib.mkIf config.custom.traefik.enable {
     services = {
       traefik = {
+        enable = true;
         environmentFiles = [ config.sops.templates."traefik_env".path ];
         staticConfigOptions = {
           entrypoints.https = {
@@ -24,10 +36,12 @@ in
             dnschallenge.provider = "cloudflare";
           };
         };
-        dynamicConfigOptions.http.routers.traefik = {
-          rule = "Host(`traefik.${manifest.static.network.domain}`)";
-          service = "api@internal";
-          entrypoints = [ "https" ];
+        dynamicConfigOptions = lib.recursiveUpdate config.custom.traefik.dynamicConfigOptions {
+          http.routers.traefik = {
+            rule = "Host(`traefik.${manifest.static.network.domain}`)";
+            service = "api@internal";
+            entrypoints = [ "https" ];
+          };
         };
       };
     };

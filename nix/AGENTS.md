@@ -6,11 +6,42 @@
 
 - Modules are collected recursively from `common/`, `nixos/`, `darwin/`, and `home/`; there is no registry. A helper `.nix` file inside those trees is evaluated as a module, so keep helpers outside them.
 - `config-example/` is the tracked, sanitized sample and the default `configRoot`; keep it evaluable. When a module starts requiring a new host, home, or secret file, add it to the example in the same change.
-- System modules receive `lib` (with `lib.custom`), `manifest`, `configRoot`, `host`, and `user`; home modules receive `host`, `manifest`, `configRoot`, `user`, and home-manager's `lib`, which has no `lib.custom`. `flake.nix` resolves `hosts.<host>.user` against `manifest.users` once, so modules read the merged record; `host` carries no user spec, so `user` is the only source.
+- System modules receive `lib` (with `lib.custom`), `manifest`, `configRoot`, `host`, and `user`; home modules receive `host`, `manifest`, `configRoot`, `user`, and home-manager's `lib`, which has no `lib.custom`. `flake.nix` resolves `hosts.<host>.user` against `manifest.users` once; the current host's merged record is `user`, and `host` carries no user spec. A module that needs another host's login account reads the raw spec in `manifest.hosts.<host>.user` and applies the `name or person` fallback, as `nix/home/ssh.nix` does.
 - Modules under `nix/` read `config/` through `configRoot`, never a relative path; inside `config/hosts/<host>/`, relative imports such as `./host.json` are normal.
 - `config/hosts/<host>/default.nix` imports `host.json` with `lib.modules.importJSON`; the JSON is plain data, so keep `imports`, `mkIf`, and `mkForce` in the Nix file.
-- Home-manager runs only for the resolved `user.name` (the login account) and imports `config/homes/<user.person>@<host>.json`; a missing file fails evaluation.
+- Home-manager runs only for the resolved `user.name` (the login account) and imports `config/homes/<user.person>@<host>.nix`; that file carries native settings such as `home.stateVersion` and the home `custom.*` options. It is mandatory; a missing file fails evaluation.
 - Never change `system.stateVersion` or `home.stateVersion` on an existing host; copy the value from a host on the same system.
+
+## Custom options
+
+`config/hosts/<host>/host.json` configures only `custom.*`; a home sets its `custom.*` options in `config/homes/<person>@<host>.nix`. Each domain declares its own options: NixOS modules in `nix/nixos/`, nix-darwin modules in `nix/darwin/`, and home-manager modules in `nix/home/`. Do not share option declarations through `nix/common/`.
+
+- Service switches use `lib.mkEnableOption`, which supplies the implicit `false` default. Every host still sets each switch explicitly in `host.json` (or the home file for home switches), so the configuration never relies on that default. The module gates on the switch and sets the native enable inside the gate; `host.json` never sets the native enable.
+- Declare options under one `options.custom.<service>` attrset, even when the module has a single option.
+- Boolean behavior flags such as `custom.tailscale.advertiseExitNode` and `custom.nix.injectAccessTokens` declare a required `bool` with `lib.mkOption` and no default, so evaluation fails until every host or home sets them.
+- Options without a natural switch keep their own names and may have defaults: `custom.restic.repository` gates the backup job, and `custom.traefik.dynamicConfigOptions` and `custom.ecmascript.globalPackages` are data.
+- Native NixOS, nix-darwin, and home-manager settings belong in `config/hosts/<host>/default.nix` or `config/homes/<person>@<host>.nix`, never in JSON.
+- Modules under `nix/` may contribute native options directly; `custom.*` is the user-facing configuration surface, not the only internal interface. `nix/nixos/vaultwarden.nix` writing `services.traefik.dynamicConfigOptions` is the current example.
+- A host may set `custom.*` from its `default.nix` when the value depends on install-time state; `custom.restic` in `config/hosts/vision/default.nix` is the current example.
+- Install-time exceptions: `nix/nixos/raid.nix` follows `boot.swraid.enable` because disko or `hardware.nix` owns it; it has no `custom` switch. Always-on baseline modules (sops, users, nix gc, home programs) have no switch.
+
+| Domain       | Options                                                        | Native gate                                              |
+| ------------ | -------------------------------------------------------------- | -------------------------------------------------------- |
+| NixOS        | `custom.openssh.enable`                                        | `services.openssh`                                       |
+| NixOS        | `custom.tailscale.enable`                                      | `services.tailscale`                                     |
+| NixOS        | `custom.tailscale.advertiseExitNode` (required)                | `services.tailscale`                                     |
+| NixOS        | `custom.traefik.enable`, `custom.traefik.dynamicConfigOptions` | `services.traefik`                                       |
+| NixOS        | `custom.postgresql.enable`                                     | `services.postgresql`                                    |
+| NixOS        | `custom.vaultwarden.enable`                                    | `services.vaultwarden`                                   |
+| NixOS        | `custom.smartd.enable`                                         | `services.smartd`                                        |
+| NixOS        | `custom.msmtp.enable`                                          | `programs.msmtp`                                         |
+| NixOS        | `custom.restic.*`                                              | `services.restic.backups.local` when `repository` is set |
+| nix-darwin   | `custom.openssh.enable`                                        | `services.openssh`                                       |
+| nix-darwin   | `custom.tailscale.enable`                                      | `services.tailscale`                                     |
+| nix-darwin   | `custom.tailscale.advertiseExitNode` (required)                | `services.tailscale`                                     |
+| nix-darwin   | `custom.traefik.enable`, `custom.traefik.dynamicConfigOptions` | ordo-owned launchd daemon                                |
+| home-manager | `custom.nix.injectAccessTokens` (required)                     | sops access-token configuration                          |
+| home-manager | `custom.ecmascript.globalPackages`                             | pnpm global install                                      |
 
 ## Where to edit
 
@@ -18,8 +49,9 @@
 | ------------------------------------------------------ | --------------------------------------------------------------------------------- |
 | Host service options                                   | `config/hosts/<host>/host.json`                                                   |
 | Host expressions                                       | `config/hosts/<host>/default.nix`                                                 |
+| Home ordo options and native expressions               | `config/homes/<person>@<host>.nix`                                                |
 | Shared behavior                                        | `nix/common/<name>.nix`, `nix/nixos/<service>.nix`, or `nix/darwin/<service>.nix` |
-| Home packages or settings                              | `config/homes/<person>@<host>.json` or `nix/home/<name>.nix`                      |
+| Shared home packages or settings                       | `nix/home/<name>.nix`                                                             |
 | Install-time host files (do not change on a live host) | `config/hosts/<host>/disko.nix`, `hardware.nix`, or `facter.json`                 |
 | Flake outputs                                          | `flake.nix` (repository root)                                                     |
 

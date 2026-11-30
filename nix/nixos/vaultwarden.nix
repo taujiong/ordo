@@ -10,9 +10,14 @@ let
   port = 8000;
 in
 {
-  config = lib.mkIf config.services.vaultwarden.enable {
+  options.custom.vaultwarden = {
+    enable = lib.mkEnableOption "the ordo-managed Vaultwarden service";
+  };
+
+  config = lib.mkIf config.custom.vaultwarden.enable {
     services = {
       vaultwarden = {
+        enable = true;
         inherit domain;
         dbBackend = "postgresql";
         configurePostgres = true;

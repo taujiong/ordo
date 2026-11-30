@@ -24,7 +24,8 @@
               ;
           };
         }
-        (lib.modules.importJSON "${configRoot}/homes/${user.person}@${host.name}.json")
+        # The home Nix file owns native settings and home custom options.
+        "${configRoot}/homes/${user.person}@${host.name}.nix"
       ]
       ++ (lib.custom.module.collectNixModules "home");
     };

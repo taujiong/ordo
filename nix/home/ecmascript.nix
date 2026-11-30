@@ -29,7 +29,7 @@ in
     };
     sessionPath = [ pnpmBinDir ];
     activation = lib.mkIf (globalPackages != [ ]) {
-      pnpmGlobalPackages = config.lib.dag.entryAfter [ "writeBoundary" ] ''
+      installPnpmGlobalPackages = config.lib.dag.entryAfter [ "writeBoundary" ] ''
         PNPM_HOME=${lib.escapeShellArg pnpmHome} PATH=${lib.escapeShellArg pnpmBinDir}:"$PATH" run ${lib.getExe pkgs.pnpm} add -g --prefer-offline ${lib.escapeShellArgs globalPackages}
       '';
     };

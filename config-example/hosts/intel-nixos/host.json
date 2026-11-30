@@ -1,7 +1,20 @@
 {
-  "services": {
-    "tailscale": {
+  "custom": {
+    "msmtp": {
       "enable": true
+    },
+    "openssh": {
+      "enable": true
+    },
+    "postgresql": {
+      "enable": false
+    },
+    "smartd": {
+      "enable": true
+    },
+    "tailscale": {
+      "enable": true,
+      "advertiseExitNode": true
     },
     "traefik": {
       "enable": true,
@@ -27,6 +40,9 @@
           }
         }
       }
+    },
+    "vaultwarden": {
+      "enable": false
     }
   }
 }

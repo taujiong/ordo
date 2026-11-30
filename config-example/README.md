@@ -16,9 +16,17 @@ Then replace every placeholder before deploying:
 
 - `manifest.json`: domain, SMTP host and user, host names, user names, emails, SSH keys.
 - If you rename a host or user, rename the matching paths too: `hosts/<host>/`,
-  `homes/<person>@<host>.json`, `secrets/hosts/<host>.yaml`,
+  `homes/<person>@<host>.nix`, `secrets/hosts/<host>.yaml`,
   `secrets/users/<person>.yaml`, and the matching `creation_rules` entries in
   `.sops.yaml`.
+- `host.json` contains only `custom.*` options. Service switches default to false
+  but are set explicitly for every host: `openssh`, `tailscale`, and `traefik` on
+  both systems, plus `msmtp`, `smartd`, `postgresql`, and `vaultwarden` on NixOS.
+  Boolean flags are required and have no default: `tailscale.advertiseExitNode` in
+  `host.json` and `custom.nix.injectAccessTokens` in the home `.nix` file. Native
+  NixOS, nix-darwin, and home-manager settings belong in
+  `hosts/<host>/default.nix` or `homes/<person>@<host>.nix`; the home `.nix` file
+  also holds the home `custom.*` options.
 - `.sops.yaml`: the Nix sops modules read the target identity from
   `~/.ssh/id_<login>` through `sops.age.sshKeyPaths`, so derive host and user
   recipients from the SSH public key whose private key is installed there:
@@ -68,7 +76,8 @@ To render this example itself, run `nix flake check --all-systems --no-build`.
 |                                   | `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET`         |
 
 Only the NixOS host runs `msmtp`, so only `intel-nixos` needs `smtp_password`. The
-tracked example enables Tailscale on both hosts and Traefik on `intel-nixos`.
+tracked example enables OpenSSH and Tailscale on both hosts and Traefik, msmtp, and
+smartd on `intel-nixos`; PostgreSQL and Vaultwarden stay disabled.
 
 ## Keep it current
 

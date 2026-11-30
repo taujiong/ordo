@@ -5,13 +5,22 @@
   ...
 }:
 {
-  config = lib.mkIf config.services.tailscale.enable {
+  options.custom.tailscale = {
+    enable = lib.mkEnableOption "the ordo-managed Tailscale service";
+
+    advertiseExitNode = lib.mkOption {
+      type = lib.types.bool;
+      description = "Advertise this host as a Tailscale exit node.";
+    };
+  };
+
+  config = lib.mkIf config.custom.tailscale.enable {
     services = {
       tailscale = {
+        enable = true;
         openFirewall = true;
         useRoutingFeatures = "both";
-        extraUpFlags = [
-          "--advertise-exit-node"
+        extraUpFlags = lib.optional config.custom.tailscale.advertiseExitNode "--advertise-exit-node" ++ [
           "--hostname=${host.name}"
         ];
         authKeyFile = config.sops.secrets.tailscale_auth_key.path;

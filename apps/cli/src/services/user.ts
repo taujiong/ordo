@@ -28,9 +28,10 @@ export const UserServiceLive = Layer.effect(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
 
-    const resolveHomeFile = (host: Host, user: User) =>
+    // `User.name` is the manifest person key; login-account overrides resolve in flake.nix.
+    const resolveHomeNixFile = (host: Host, user: User) =>
       Effect.map(workspace.configRoot, (configRoot) =>
-        path.join(configRoot, 'homes', `${user.name}@${host.name}.json`),
+        path.join(configRoot, 'homes', `${user.name}@${host.name}.nix`),
       )
 
     const resolveSecretFile = (user: User) =>
@@ -41,7 +42,7 @@ export const UserServiceLive = Layer.effect(
     const validate = (host: Host, user: User) =>
       Effect.gen(function* () {
         const issues: Array<ValidationIssue> = []
-        const files = [yield* resolveHomeFile(host, user), yield* resolveSecretFile(user)]
+        const files = [yield* resolveHomeNixFile(host, user), yield* resolveSecretFile(user)]
 
         for (const file of files) {
           const exists = yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false))

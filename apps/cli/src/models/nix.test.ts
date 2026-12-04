@@ -88,19 +88,18 @@ it.effect('DarwinSchema decodes its surface and rejects NixOS-only options', () 
   }),
 )
 
-it.effect('HomeManagerSchema requires both options', () =>
+it.effect('HomeManagerSchema requires the nix option', () =>
   Effect.gen(function* () {
     const config = yield* Schema.decodeEffect(HomeManagerSchema, {
       onExcessProperty: 'error',
     })(homeConfig())
 
     expect(config.nix.injectAccessTokens).toBe(true)
-    expect(config.ecmascript.globalPackages).toEqual([])
 
     const error = yield* Schema.decodeUnknownEffect(HomeManagerSchema, {
       onExcessProperty: 'error',
-    })({ nix: { injectAccessTokens: true } }).pipe(Effect.flip)
+    })({}).pipe(Effect.flip)
 
-    expect(error.message).toContain('ecmascript')
+    expect(error.message).toContain('nix')
   }),
 )

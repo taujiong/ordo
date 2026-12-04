@@ -1,13 +1,10 @@
 { pkgs, ... }:
-let
-  packages = import ./nix/packages { inherit pkgs; };
-in
 pkgs.mkShell {
   packages = with pkgs; [
     deploy-rs
     lefthook
     nixfmt
-    packages.official-nodejs-lts
+    nodejs-slim_latest
     opentofu
     oxfmt
     pnpm

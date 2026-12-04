@@ -79,11 +79,7 @@
 
       packages = forEachSystem (
         system:
-        let
-          pkgs = nixpkgs.legacyPackages.${system};
-        in
-        import ./nix/packages { inherit pkgs; }
-        // lib.optionalAttrs (nix-darwin.packages.${system} ? darwin-rebuild) {
+        lib.optionalAttrs (nix-darwin.packages.${system} ? darwin-rebuild) {
           inherit (nix-darwin.packages.${system}) darwin-rebuild;
         }
       );

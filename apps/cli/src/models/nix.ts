@@ -9,8 +9,6 @@ export type NixTypeSignature = 'bool' | 'listOf<str>' | 'toml'
 
 const bool = Schema.Boolean.annotate({ nixType: 'bool' })
 
-const stringList = Schema.Array(Schema.String).annotate({ nixType: 'listOf<str>' })
-
 const TraefikRouterSchema = Schema.Struct({
   rule: Schema.String,
   service: Schema.String,
@@ -72,5 +70,4 @@ export const DarwinSchema = Schema.Struct({
 /** Every home-manager `custom.*` option; home files keep only native settings. */
 export const HomeManagerSchema = Schema.Struct({
   nix: Schema.Struct({ injectAccessTokens: bool }),
-  ecmascript: Schema.Struct({ globalPackages: stringList }),
 })

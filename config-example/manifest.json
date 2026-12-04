@@ -66,9 +66,6 @@
         "nixHomeConfigurations": {
           "nix": {
             "injectAccessTokens": true
-          },
-          "ecmascript": {
-            "globalPackages": []
           }
         }
       }
@@ -93,9 +90,6 @@
         "nixHomeConfigurations": {
           "nix": {
             "injectAccessTokens": true
-          },
-          "ecmascript": {
-            "globalPackages": []
           }
         }
       }

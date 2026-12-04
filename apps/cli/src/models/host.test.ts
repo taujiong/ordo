@@ -13,7 +13,7 @@ it.effect('HostSchema decodes a Linux host record', () =>
 
     expect(host.system).toBe('x86_64-linux')
     expect(host.nixSystemConfigurations.openssh.enable).toBe(true)
-    expect(host.user.nixHomeConfigurations.ecmascript.globalPackages).toEqual([])
+    expect(host.user.nixHomeConfigurations.nix.injectAccessTokens).toBe(true)
   }),
 )
 

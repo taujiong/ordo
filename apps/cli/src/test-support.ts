@@ -128,9 +128,8 @@ export const makeManifestModel = (
 export const makeSecret = (decrypt: SecretApi['decrypt']) => Secret.of({ decrypt })
 
 /** The home-manager `custom.*` options used by host fixtures. */
-export const homeConfig = (globalPackages: ReadonlyArray<string> = []) => ({
+export const homeConfig = () => ({
   nix: { injectAccessTokens: true },
-  ecmascript: { globalPackages },
 })
 
 /** The NixOS `custom.*` options used by host fixtures. */

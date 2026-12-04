@@ -19,7 +19,7 @@
 - Service switches use `lib.mkEnableOption`, which supplies the implicit `false` default, but the manifest schema requires every switch and every host sets it explicitly, so the configuration never relies on that default. The module gates on the switch and sets the native enable inside the gate; the manifest never sets the native enable.
 - Declare options under one `options.custom.<service>` attrset, even when the module has a single option.
 - Boolean behavior flags such as `custom.tailscale.advertiseExitNode` and `custom.nix.injectAccessTokens` declare a required `bool` with `lib.mkOption` and no default, so evaluation fails until every host or home sets them.
-- Options without a natural switch keep their own names: `custom.traefik.dynamicConfigOptions` and `custom.ecmascript.globalPackages` are data. The Nix modules keep their own defaults for these, but the manifest still requires a value.
+- Options without a natural switch keep their own names: `custom.traefik.dynamicConfigOptions` is data. The Nix module keeps its own default, but the manifest still requires a value.
 - Native NixOS, nix-darwin, and home-manager settings belong in `config/hosts/<host>/default.nix` or `config/homes/<person>@<host>.nix`, never in JSON.
 - Modules under `nix/` may contribute native options directly; `custom.*` is the user-facing configuration surface, not the only internal interface. `nix/nixos/vaultwarden.nix` writing `services.traefik.dynamicConfigOptions` is the current example.
 - Keep install-time state out of the manifest: `internal.restic` is declared in `nix/nixos/restic.nix`, contributes from `postgresql.nix` and `vaultwarden.nix`, and a host's `default.nix` sets its repository. `internal.*` is not part of the CLI schema or the alignment test.
@@ -40,7 +40,6 @@
 | nix-darwin   | `custom.tailscale.advertiseExitNode` (required)                | `services.tailscale`            |
 | nix-darwin   | `custom.traefik.enable`, `custom.traefik.dynamicConfigOptions` | ordo-owned launchd daemon       |
 | home-manager | `custom.nix.injectAccessTokens` (required)                     | sops access-token configuration |
-| home-manager | `custom.ecmascript.globalPackages`                             | pnpm global install             |
 
 `internal.restic.*` stays NixOS-only and activates `services.restic.backups.local` when `repository` is set; it is configured from `default.nix` and the service modules, never from the manifest.
 

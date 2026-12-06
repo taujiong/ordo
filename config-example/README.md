@@ -36,8 +36,9 @@ Then replace every placeholder before deploying:
   nix shell nixpkgs#ssh-to-age -c ssh-to-age -i ~/.ssh/id_alice.pub
   ```
 
-  The OpenTofu provider file is different: `ordo` decrypts it locally with the
-  author's age key, so use that recipient for `secrets/providers/opentofu.yaml`.
+  The OpenTofu stage files are different: `ordo` decrypts the invoked stage's
+  file locally with the author's age key, so use that recipient for
+  `secrets/tofu/<stage>.yaml`.
   The CLI reads that local key through `sops` (default
   `~/.config/sops/age/keys.txt`, or `SOPS_AGE_KEY_FILE`). A standalone key from
   `age-keygen` is not read on a host unless you also add `sops.age.keyFile` or
@@ -63,16 +64,22 @@ To render this example itself, run `nix flake check --all-systems --no-build`.
 
 ## Required secret keys
 
-| File                              | Keys                                                                 |
-| --------------------------------- | -------------------------------------------------------------------- |
-| `secrets/hosts/intel-nixos.yaml`  | `smtp_password`, `tailscale_auth_key`, `cloudflare_api_token`        |
-| `secrets/hosts/m1-mac.yaml`       | `tailscale_auth_key`                                                 |
-| `secrets/users/alice.yaml`        | `github_authentication_only_token`                                   |
-| `secrets/users/bob.yaml`          | `github_authentication_only_token`                                   |
-| `secrets/providers/opentofu.yaml` | `AWS_ACCESS_KEY_ID`, `AWS_ENDPOINT_URL_S3`, `AWS_SECRET_ACCESS_KEY`, |
-|                                   | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`,                     |
-|                                   | `SPACESHIP_API_KEY`, `SPACESHIP_API_SECRET`,                         |
-|                                   | `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET`         |
+| File                             | Keys                                                                 |
+| -------------------------------- | -------------------------------------------------------------------- |
+| `secrets/hosts/intel-nixos.yaml` | `smtp_password`, `tailscale_auth_key`, `cloudflare_api_token`        |
+| `secrets/hosts/m1-mac.yaml`      | `tailscale_auth_key`                                                 |
+| `secrets/users/alice.yaml`       | `github_authentication_only_token`                                   |
+| `secrets/users/bob.yaml`         | `github_authentication_only_token`                                   |
+| `secrets/tofu/foundation.yaml`   | `AWS_ACCESS_KEY_ID`, `AWS_ENDPOINT_URL_S3`, `AWS_SECRET_ACCESS_KEY`, |
+|                                  | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`,                     |
+|                                  | `SPACESHIP_API_KEY`, `SPACESHIP_API_SECRET`,                         |
+|                                  | `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET`         |
+| `secrets/tofu/platform.yaml`     | `AWS_ACCESS_KEY_ID`, `AWS_ENDPOINT_URL_S3`, `AWS_SECRET_ACCESS_KEY`, |
+|                                  | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`,                     |
+|                                  | `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET`         |
+
+Both stage files declare the AWS, Cloudflare, and Tailscale credentials; rotate each
+credential in every stage file that uses it.
 
 Only the NixOS host runs `msmtp`, so only `intel-nixos` needs `smtp_password`. The
 tracked example enables OpenSSH and Tailscale on both hosts and Traefik, msmtp, and

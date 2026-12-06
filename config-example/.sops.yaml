@@ -11,7 +11,7 @@ creation_rules:
     key_groups:
       - age:
           - *user_bob
-  - path_regex: ^secrets/providers/opentofu.yaml$
+  - path_regex: ^secrets/tofu/.*\.yaml$
     key_groups:
       - age:
           - *user_alice

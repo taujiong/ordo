@@ -14,8 +14,8 @@ export const TOFU_STAGES = ['foundation', 'platform'] as const
 
 export type TofuStage = (typeof TOFU_STAGES)[number]
 
-/** Logical id of the secret file injected into every OpenTofu run. */
-export const providerSecretsId = 'providers/opentofu'
+/** Logical id of the secret file injected into the matching OpenTofu stage. */
+const stageSecretsId = (stage: TofuStage) => `tofu/${stage}`
 
 export type TofuError = CommandExitNonZero | CommandRunError | WorkspaceNotFound | SecretError
 
@@ -50,7 +50,7 @@ export const TofuLive = Layer.effect(
         const root = yield* workspace.root
         const secrets =
           (options?.injectSecrets ?? true)
-            ? yield* secret.decrypt({ id: providerSecretsId })
+            ? yield* secret.decrypt({ id: stageSecretsId(stage) })
             : undefined
 
         yield* runner.execute('tofu', args, {

@@ -87,5 +87,5 @@ For a Darwin host, substitute `darwinConfigurations.<host>` in the `eval` and `b
 
 ## Traps
 
-- `nix/common/sops.nix` reads `config/secrets/hosts/<host>.yaml` and derives the age key from `~/.ssh/id_<user.name>`; `nix/home/sops.nix` reads `config/secrets/users/<person>.yaml` and derives its age key from `~/.ssh/id_<user.name>`. A new secret file needs a `creation_rules` entry in `config/.sops.yaml`.
+- `nix/common/sops.nix` reads `config/secrets/hosts/<host>.yaml` and derives the age key from `~/.ssh/id_<user.name>`; `nix/home/sops.nix` reads `config/secrets/users/<person>.yaml` and derives its age key from `~/.ssh/id_<user.name>`. A new host or user secret file needs a `creation_rules` entry in `config/.sops.yaml`; `secrets/tofu/` files share one wildcard rule.
 - On Darwin, sops activation restarts the agent asynchronously; a launchd service that reads a sops file must wait for it, as the 60-second loops in `nix/darwin/tailscale.nix` and `nix/darwin/traefik.nix` do.

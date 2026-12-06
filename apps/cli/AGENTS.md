@@ -20,7 +20,7 @@
 - `src/models/nix.ts` defines `NixOSSchema`, `DarwinSchema`, and `HomeManagerSchema`; every option is required, and `HostSchema` selects the platform schema from `system`. No test compares these schemas with `nix eval`, so update them by hand when a `custom.*` option changes.
 - Base schemas live in `src/utils/common-schemas.ts`: `EmailSchema`, `UserNameSchema`, `AccountNameSchema`, `HostNameSchema`, `SmtpUserSchema`, `DomainSchema`, `PortSchema`, `SshPublicKeySchema`, and `TimeZoneSchema`. `AccountNameSchema` validates the Linux login-account override and `SmtpUserSchema` validates the external SMTP user name. Composite schemas stay beside their models. Models depend only on schemas and other models; services may depend on `Workspace`, and commands assemble services.
 - `Secret` resolves an id under `config/secrets/` (no absolute paths or traversal), decrypts with the fixed `config/.sops.yaml`, and requires a flat string map. Errors never include decrypted output or parser messages.
-- `Tofu` injects `config/secrets/providers/opentofu.yaml` into each `ordo tofu` run, including `plan`; `workspace bootstrap --role guest` disables injection, and the role is not access control.
+- `Tofu` injects `config/secrets/tofu/<stage>.yaml` into the matching invocation, including `plan` and `workspace bootstrap --role author`; `workspace bootstrap --role guest` disables injection, and the role is not access control.
 - Map every failure to a `CliError`; commands that emit machine-readable output may write their payload first and then fail with `CliError.UserError`. The CLI exits with code 1 for every user error, so inspect the message and verify on the target.
 
 ## Tests

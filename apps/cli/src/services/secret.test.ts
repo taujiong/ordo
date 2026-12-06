@@ -11,8 +11,8 @@ import type { WorkspaceApi } from '#/services/workspace.ts'
 import { makeRunnerRun, makeWorkspace } from '#/test-support.ts'
 import type { RunnerCall } from '#/test-support.ts'
 
-const id = 'providers/opentofu'
-const file = '/repo/config/secrets/providers/opentofu.yaml'
+const id = 'tofu/foundation'
+const file = '/repo/config/secrets/tofu/foundation.yaml'
 const config = '/repo/config/.sops.yaml'
 const parseReason = 'expected a flat JSON object with string values'
 

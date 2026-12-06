@@ -7,7 +7,7 @@ import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
 import { Secret, SecretDecryptError } from '#/services/secret.ts'
 import type { SecretApi, SecretDecryptOptions } from '#/services/secret.ts'
-import { Tofu, TofuLive, TOFU_STAGES, providerSecretsId } from '#/services/tofu.ts'
+import { Tofu, TofuLive, TOFU_STAGES } from '#/services/tofu.ts'
 import type { TofuInvokeOptions, TofuStage } from '#/services/tofu.ts'
 import { Workspace, WorkspaceNotFound } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
@@ -77,7 +77,7 @@ it.effect('runs tofu in the stage directory with decrypted secrets', () => {
 
     expect(secretCalls).toEqual([
       {
-        id: providerSecretsId,
+        id: 'tofu/foundation',
       },
     ])
     expect(calls).toHaveLength(1)
@@ -93,6 +93,21 @@ it.effect('runs tofu in the stage directory with decrypted secrets', () => {
         stderr: 'inherit',
       },
     })
+  })
+})
+
+it.effect('decrypts the secret file of the invoked stage', () => {
+  const calls: RunnerCall[] = []
+  const secretCalls: SecretDecryptOptions[] = []
+  const workspace = makeWorkspace(Effect.succeed('/repo'))
+  const runner = recordingRunner(calls)
+  const secret = recordingSecret(secretCalls)
+
+  return Effect.gen(function* () {
+    yield* invokeTofu(workspace, runner, secret, 'platform', ['plan'])
+
+    expect(secretCalls).toEqual([{ id: 'tofu/platform' }])
+    expect(calls[0]?.options?.cwd).toBe('/repo/opentofu/platform')
   })
 })
 
@@ -145,7 +160,7 @@ it.effect('propagates a failed tofu invocation', () => {
 
 it.effect('propagates a failed secret decryption', () => {
   const failure = SecretDecryptError.make({
-    file: `/repo/config/secrets/${providerSecretsId}.yaml`,
+    file: '/repo/config/secrets/tofu/foundation.yaml',
     config: '/repo/config/.sops.yaml',
     exitCode: 1,
     stderr: 'no identity matched',

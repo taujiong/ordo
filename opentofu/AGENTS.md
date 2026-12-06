@@ -6,7 +6,7 @@ The Cloudflare zone for `static.network.domain` must exist before the first `fou
 
 ## Workflow
 
-Use `ordo tofu <stage> ...` for `plan`, `apply`, and every command that reads state or providers: it runs in `opentofu/<stage>` and decrypts `config/secrets/providers/opentofu.yaml` into the child environment. Keep provider blocks empty. Initialize the backend once with `ordo workspace bootstrap --role author` (or `pnpm bootstrap --role author`) before the first state command; the default `pnpm bootstrap` initializes as a guest and skips the backend. The CLI needs an age key that decrypts the provider file, and the backend needs the `ordo` S3 bucket and its credentials; both are external to this repository.
+Use `ordo tofu <stage> ...` for `plan`, `apply`, and every command that reads state or providers: it runs in `opentofu/<stage>` and decrypts `config/secrets/tofu/<stage>.yaml` into the child environment. Keep provider blocks empty. Initialize the backend once with `ordo workspace bootstrap --role author` (or `pnpm bootstrap --role author`) before the first state command; the default `pnpm bootstrap` initializes as a guest and skips the backend. The CLI needs an age key that decrypts the stage file, and the backend needs the `ordo` S3 bucket and its credentials; both are external to this repository.
 
 1. Validate with `tofu -chdir=opentofu/<stage> validate`: it needs an initialized `.terraform/` (the default guest bootstrap is enough) but no credentials.
 2. Plan with `ordo tofu <stage> plan` (the backend must be author-initialized); review the plan.

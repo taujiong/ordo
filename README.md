@@ -37,7 +37,7 @@ pnpm bootstrap
 # Use `pnpm bootstrap --role author` instead when the private config/ is ready.
 ```
 
-`pnpm bootstrap` installs dependencies, installs the Git hooks, and initializes OpenTofu as a guest: it skips the remote backend and does not read provider secrets. The author variant initializes the remote backend and injects the decrypted provider secrets; it needs the age key that decrypts `config/secrets/providers/opentofu.yaml`.
+`pnpm bootstrap` installs dependencies, installs the Git hooks, and initializes OpenTofu as a guest: it skips the remote backend and does not read OpenTofu stage secrets. The author variant initializes the remote backend and injects each stage's decrypted secrets; it needs the age key that decrypts every `config/secrets/tofu/<stage>.yaml`.
 
 ### Configuration
 

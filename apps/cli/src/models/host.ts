@@ -97,8 +97,3 @@ export const HostSchema = Schema.Unknown.pipe(
     encode: SchemaGetter.transform((host: HostData) => host as unknown),
   }),
 )
-
-/** A host record with its manifest key attached by the resolved manifest. */
-export type Host = HostData & {
-  readonly name: string
-}

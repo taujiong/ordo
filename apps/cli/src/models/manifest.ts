@@ -9,13 +9,9 @@ import * as SchemaIssue from 'effect/SchemaIssue'
 import * as String_ from 'effect/String'
 
 import { HomeSchema } from '#/models/home.ts'
-import type { Home } from '#/models/home.ts'
 import { HostSchema } from '#/models/host.ts'
-import type { Host } from '#/models/host.ts'
 import { StaticSchema } from '#/models/static.ts'
-import type { Static } from '#/models/static.ts'
 import { UserSchema } from '#/models/user.ts'
-import type { User } from '#/models/user.ts'
 import { HostNameSchema, UserNameSchema } from '#/utils/common-schemas.ts'
 
 export const ManifestIssueSchema = Schema.Struct({
@@ -133,23 +129,12 @@ const failDecode = (issues: ReadonlyArray<ManifestIssue>) =>
     }),
   )
 
-/** Pure manifest data. Relational checks and file locations live in the services. */
+/** Decoded manifest data. Expose additional fields through getters when a consumer needs them. */
 export class Manifest {
-  readonly home: Home
-  readonly static: Static
-  readonly users: Readonly<Record<string, User>>
-  readonly hosts: Readonly<Record<string, Host>>
+  private readonly data: ManifestData
 
-  private constructor(input: {
-    readonly home: Home
-    readonly static: Static
-    readonly users: Readonly<Record<string, User>>
-    readonly hosts: Readonly<Record<string, Host>>
-  }) {
-    this.home = input.home
-    this.static = input.static
-    this.users = input.users
-    this.hosts = input.hosts
+  private constructor(data: ManifestData) {
+    this.data = data
   }
 
   static fromUnknown(input: unknown): Effect.Effect<Manifest, ManifestDecodeError> {
@@ -168,52 +153,11 @@ export class Manifest {
         return yield* failDecode(nameIssues)
       }
 
-      return Manifest.build(result.success)
+      return new Manifest(result.success)
     })
-  }
-
-  resolveHost(name: string): Option.Option<Host> {
-    return Record.get(this.hosts, name)
-  }
-
-  resolveUser(name: string): Option.Option<User> {
-    return Record.get(this.users, name)
   }
 
   get hostNames(): ReadonlyArray<string> {
-    return Array.sort(Record.keys(this.hosts), Order.String)
-  }
-
-  private static build(data: ManifestData): Manifest {
-    // `Object.fromEntries` creates own properties, so a `__proto__` key stays data
-    // instead of replacing the registry prototype.
-    const users: Readonly<Record<string, User>> = Record.fromEntries(
-      Array.map(
-        Record.toEntries(data.users),
-        ([name, user]) =>
-          [
-            name,
-            {
-              name,
-              email: user.email,
-              sshPublicKey: user.sshPublicKey,
-              authorizedUsers: user.authorizedUsers,
-            },
-          ] as const,
-      ),
-    )
-
-    // Copy every host field: Nix reads the raw JSON, so a dropped field would make
-    // the CLI model and the rendered configuration disagree.
-    const hosts: Readonly<Record<string, Host>> = Record.fromEntries(
-      Array.map(Record.toEntries(data.hosts), ([name, host]) => [name, { ...host, name }] as const),
-    )
-
-    return new Manifest({
-      home: data.home,
-      static: data.static,
-      users,
-      hosts,
-    })
+    return Array.sort(Record.keys(this.data.hosts), Order.String)
   }
 }

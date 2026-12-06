@@ -21,7 +21,7 @@ Then replace every placeholder before deploying:
   `.sops.yaml`.
 - `manifest.json` carries every `custom.*` option: `hosts.<host>.nixSystemConfigurations`
   for system services and `hosts.<host>.user.nixHomeConfigurations` for home
-  options. Every option is required and the schema has no defaults, so each host
+  options. Every option is required and the manifest schema has no defaults, so each host
   lists the full surface its system supports: `openssh`, `tailscale`, and
   `traefik` on both systems, plus `msmtp`, `smartd`, `postgresql`, and
   `vaultwarden` on NixOS. Native NixOS, nix-darwin, and home-manager settings
@@ -53,9 +53,7 @@ Then replace every placeholder before deploying:
   The keys below are the required contract; the example enables the services
   that read them.
 
-After editing, run `ordo host validate`. It checks manifest references and the
-required host Nix, home Nix, and secret files, but it does not decrypt secrets or
-evaluate Nix. Render the private tree with:
+After editing, render the private tree with:
 
 ```bash
 nix flake check --all-systems --no-build --override-input configRoot path:$PWD/config
@@ -84,7 +82,5 @@ smartd on `intel-nixos`; PostgreSQL and Vaultwarden stay disabled.
 
 `config-example/` is part of the repository contract. When `config/manifest.json`, the
 required config files, or the secret layout changes, update this directory in the same
-change and run the checks above. `pnpm exec vitest run --coverage` also evaluates this
-example with `nix` and compares the `custom.*` option keys and types with
-`apps/cli/src/models/nix.ts`. The example is intentionally small: two hosts, two
+change and run the checks above. The example is intentionally small: two hosts, two
 users, one optional web route.

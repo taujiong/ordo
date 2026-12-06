@@ -19,17 +19,9 @@ export class WorkspaceNotFound extends Schema.TaggedError<WorkspaceNotFound, {}>
   }
 }
 
-export const WorkspaceStatus = Schema.Struct({
-  root: Schema.String,
-  gitHooksInstalled: Schema.Boolean,
-})
-
-export type WorkspaceStatus = typeof WorkspaceStatus.Type
-
 export interface WorkspaceApi {
   readonly root: Effect.Effect<string, WorkspaceNotFound>
   readonly configRoot: Effect.Effect<string, WorkspaceNotFound>
-  readonly status: Effect.Effect<WorkspaceStatus, WorkspaceNotFound>
 }
 
 export class Workspace extends Context.Service<Workspace, WorkspaceApi>()(
@@ -76,18 +68,6 @@ export const WorkspaceLive = Layer.effect(
 
     const configRoot = yield* Effect.cached(Effect.map(root, (found) => path.join(found, 'config')))
 
-    const status = Effect.gen(function* () {
-      const cwd = yield* root
-      // `check-install` is a probe: a non-zero exit or a missing lefthook means
-      // the hooks are not installed, not that the status lookup failed.
-      const gitHooksInstalled = yield* runner.execute('lefthook', ['check-install'], { cwd }).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      )
-
-      return { root: cwd, gitHooksInstalled }
-    })
-
-    return Workspace.of({ root, configRoot, status })
+    return Workspace.of({ root, configRoot })
   }),
 )

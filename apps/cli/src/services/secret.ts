@@ -21,7 +21,7 @@ const secretsDirectory = 'config/secrets'
 const yamlExtension = '.yaml'
 
 /** Flat key/value shape produced by every secret file and injected as environment variables. */
-export const SecretValues = Schema.Record(Schema.String, Schema.String)
+const SecretValues = Schema.Record(Schema.String, Schema.String)
 
 export class SecretIdError extends Schema.TaggedError<SecretIdError, {}>()('SecretIdError', {
   id: Schema.String,

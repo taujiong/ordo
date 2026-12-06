@@ -10,8 +10,3 @@ export const UserSchema = Schema.Struct({
 })
 
 export type UserData = typeof UserSchema.Type
-
-/** A user record with its manifest key attached by the resolved manifest. */
-export type User = UserData & {
-  readonly name: string
-}

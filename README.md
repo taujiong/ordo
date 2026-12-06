@@ -35,7 +35,6 @@ cd ordo
 direnv allow
 pnpm bootstrap
 # Use `pnpm bootstrap --role author` instead when the private config/ is ready.
-ordo workspace status
 ```
 
 `pnpm bootstrap` installs dependencies, installs the Git hooks, and initializes OpenTofu as a guest: it skips the remote backend and does not read provider secrets. The author variant initializes the remote backend and injects the decrypted provider secrets; it needs the age key that decrypts `config/secrets/providers/opentofu.yaml`.
@@ -44,11 +43,11 @@ ordo workspace status
 
 A **guest** starts from the tracked example; an **author** restores the private `config/` tree and initializes the remote OpenTofu backend.
 
-`config-example/` is the tracked, sanitized contract sample: two hosts (`intel-nixos`, `m1-mac`), two users (`alice`, `bob`), one optional Traefik route, and placeholder secrets. It is the flake default and is covered by the CLI test suite, so a contract change must update it in the same change. Every Nix service option is explicit in the manifest: the CLI schema has no defaults, and a vitest compares the schemas with the evaluated Nix option trees.
+`config-example/` is the tracked, sanitized contract sample: two hosts (`intel-nixos`, `m1-mac`), two users (`alice`, `bob`), one optional Traefik route, and placeholder secrets. It is the flake default and a contract change must update it in the same change. Every Nix service option is explicit in the manifest: the manifest schema has no defaults, so each host lists its full surface.
 
 To start as a guest, copy it once before `config/` exists, then replace the domain, host names, users, SSH keys, age recipients, hardware placeholder, and every secret file. An author skips the copy and keeps the private tree. If you rename a host or user, rename the matching `hosts/<host>/`, `homes/<person>@<host>.nix`, `secrets/hosts/<host>.yaml`, `secrets/users/<person>.yaml`, and `.sops.yaml` creation rule too. The required secret keys are listed in `config-example/README.md`.
 
-`ordo host validate` checks manifest references and required file existence; it does not decrypt secrets or evaluate Nix. Render the private tree with `nix flake check --all-systems --no-build --override-input configRoot path:$PWD/config`, and decrypt at least one sops file when you have the matching identity to prove the recipients work.
+Render the private tree with `nix flake check --all-systems --no-build --override-input configRoot path:$PWD/config`, and decrypt at least one sops file when you have the matching identity to prove the recipients work. `ordo host deploy <host>` checks that the host is a key in `config/manifest.json`, then runs deploy-rs with the `configRoot` override.
 
 Never commit `config/`, and never put real values or secret plaintext in `config-example/`. `config/` being Git-ignored is not encryption: every `configRoot` override copies the tree into the world-readable Nix store and the remote build closure, so every secret file must stay sops ciphertext.
 

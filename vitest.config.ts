@@ -19,7 +19,6 @@ export default defineConfig({
         'apps/cli/bin/**',
         'apps/cli/src/commands/index.ts',
         'apps/cli/src/commands/host/index.ts',
-        'apps/cli/src/commands/secret/index.ts',
         'apps/cli/src/commands/workspace/index.ts',
         'apps/cli/src/test-support.ts',
       ],

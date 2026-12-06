@@ -3,15 +3,12 @@ import * as Argument from 'effect/cli/Argument'
 import * as CliError from 'effect/cli/CliError'
 import * as Command from 'effect/cli/Command'
 import * as Effect from 'effect/Effect'
-import * as Option from 'effect/Option'
 import * as String_ from 'effect/String'
 
 import { CommandRunner } from '#/services/command-runner.ts'
-import { HostService } from '#/services/host.ts'
 import { ManifestService } from '#/services/manifest.ts'
 import { Workspace } from '#/services/workspace.ts'
 import { toCliError } from '#/utils/error.ts'
-import { formatValidationIssues, unknownHostMessage } from '#/utils/validate.ts'
 
 const splitForwardedArgs = (args: ReadonlyArray<string>) => {
   const separator = args.indexOf('--')
@@ -50,34 +47,17 @@ export const deployCommand = Command.make(
 
       const workspace = yield* Workspace
       const manifestService = yield* ManifestService
-      const hostService = yield* HostService
       const runner = yield* CommandRunner
 
       const root = yield* workspace.root
       const configRootPath = yield* workspace.configRoot
-      const manifest = yield* manifestService.manifest
+      const knownHosts = yield* manifestService.hosts
 
-      const resolvedHost = manifest.resolveHost(host)
-      if (Option.isNone(resolvedHost)) {
+      if (!knownHosts.includes(host)) {
         return yield* CliError.UserError.make({
-          cause: new Error(unknownHostMessage(manifest.hostNames)(host)),
-        })
-      }
-
-      const referenceIssues = yield* manifestService.validate(manifest)
-      const hostIssues = yield* hostService.validate(manifest, resolvedHost.value)
-      const issues = [...referenceIssues, ...hostIssues]
-      if (issues.length > 0) {
-        const reason = formatValidationIssues(issues)
-        const summary =
-          referenceIssues.length > 0
-            ? `Configuration validation failed before deploying '${host}':`
-            : `Host '${host}' failed validation:`
-        const message = `${summary}\n${reason}`
-
-        return yield* CliError.UserError.make({
-          cause: new Error(message),
-          userMessage: message,
+          cause: new Error(
+            `Host '${host}' is not in config/manifest.json. Known hosts: ${Array.join(knownHosts, ', ')}.`,
+          ),
         })
       }
 

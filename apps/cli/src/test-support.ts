@@ -5,28 +5,23 @@ import * as CliOutput from 'effect/cli/CliOutput'
 import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
-import * as Option from 'effect/Option'
 import * as Order from 'effect/Order'
 import * as Path from 'effect/Path'
 import type * as ChildProcess from 'effect/process/ChildProcess'
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
-import * as Record from 'effect/Record'
 import * as Stdio from 'effect/Stdio'
 import * as Terminal from 'effect/Terminal'
 
-import type { Host } from '#/models/host.ts'
-import { Manifest } from '#/models/manifest.ts'
 import type { ManifestData } from '#/models/manifest.ts'
 import { CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
-import { ManifestInvalid, ManifestService } from '#/services/manifest.ts'
+import { ManifestService } from '#/services/manifest.ts'
 import { Secret } from '#/services/secret.ts'
 import type { SecretApi } from '#/services/secret.ts'
 import { Tofu } from '#/services/tofu.ts'
 import type { TofuApi, TofuInvokeOptions, TofuStage } from '#/services/tofu.ts'
 import { Workspace } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
-import type { ValidationIssue } from '#/utils/validate.ts'
 
 const TestTerminal = Terminal.make({
   columns: Effect.succeed(80),
@@ -71,7 +66,6 @@ export const makeWorkspace = (root: WorkspaceApi['root']): WorkspaceApi =>
   Workspace.of({
     root,
     configRoot: Effect.map(root, (found) => `${found}/config`),
-    status: Effect.die('unused'),
   })
 
 export const makeRunner = (execute: CommandRunnerApi['execute']) =>
@@ -80,50 +74,8 @@ export const makeRunner = (execute: CommandRunnerApi['execute']) =>
 export const makeRunnerRun = (run: CommandRunnerApi['run']) =>
   CommandRunner.of({ execute: () => Effect.die('unused'), run })
 
-/** A deploy-test manifest view: only the host names and host lookup are used. */
-// oxlint-disable-next-line effecttsgo/missing-pipeable-signature -- test double, not a public API
-export const makeManifest = (
-  hosts: ReadonlyArray<string>,
-  references: ReadonlyArray<ValidationIssue> = [],
-) => {
-  const hostRecords = Record.fromEntries(
-    Array.map(hosts, (name) => [name, { name } as Host] as const),
-  )
-  const manifest = {
-    hosts: hostRecords,
-    hostNames: Array.sort(hosts, Order.String),
-    resolveHost: (name: string) => Record.get(hostRecords, name),
-    resolveUser: () => Option.none(),
-  } as unknown as Manifest
-
-  return ManifestService.of({
-    manifest: Effect.succeed(manifest),
-    validate: () => Effect.succeed(references),
-  })
-}
-
-const manifestPath = '/repo/config/manifest.json'
-
-const manifestIssuePath = (path: string): string =>
-  path === '' ? manifestPath : `${manifestPath}#${path}`
-
-/** A real manifest model for tests. */
-export const makeManifestModel = (
-  data: ManifestData = validManifest,
-): Effect.Effect<Manifest, ManifestInvalid> =>
-  Manifest.fromUnknown(data).pipe(
-    Effect.mapError((cause) =>
-      ManifestInvalid.make({
-        path: manifestPath,
-        reason: cause.message,
-        issues: Array.map(cause.issues, (issue) => ({
-          code: 'manifest-invalid' as const,
-          path: manifestIssuePath(issue.path),
-          message: issue.message,
-        })),
-      }),
-    ),
-  )
+export const makeManifest = (hosts: ReadonlyArray<string>) =>
+  ManifestService.of({ hosts: Effect.succeed(Array.sort(hosts, Order.String)) })
 
 export const makeSecret = (decrypt: SecretApi['decrypt']) => Secret.of({ decrypt })
 

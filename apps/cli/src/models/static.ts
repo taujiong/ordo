@@ -12,5 +12,3 @@ export const StaticSchema = Schema.Struct({
     starttlsPort: PortSchema,
   }),
 })
-
-export type Static = typeof StaticSchema.Type

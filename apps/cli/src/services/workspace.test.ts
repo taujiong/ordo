@@ -6,12 +6,12 @@ import * as Layer from 'effect/Layer'
 import * as Path from 'effect/Path'
 import type * as ChildProcess from 'effect/process/ChildProcess'
 
-import { CommandExitNonZero, CommandRunError, CommandRunner } from '#/services/command-runner.ts'
+import { CommandRunError, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi, CommandRunResult } from '#/services/command-runner.ts'
 import { Workspace, WorkspaceLive } from '#/services/workspace.ts'
 
 interface RunnerCall {
-  readonly method: 'run' | 'execute'
+  readonly method: 'run'
   readonly command: string
   readonly args: ReadonlyArray<string>
   readonly options: ChildProcess.CommandOptions | undefined
@@ -20,7 +20,6 @@ interface RunnerCall {
 interface HarnessApi {
   readonly calls: RunnerCall[]
   run: (call: RunnerCall) => Effect.Effect<CommandRunResult, CommandRunError>
-  execute: (call: RunnerCall) => Effect.Effect<void, CommandExitNonZero | CommandRunError>
 }
 
 class Harness extends Context.Service<Harness, HarnessApi>()(
@@ -35,7 +34,6 @@ const HarnessLive = Layer.effect(
     return {
       calls,
       run: () => Effect.die('run not configured'),
-      execute: () => Effect.die('execute not configured'),
     }
   }),
 )
@@ -51,11 +49,7 @@ const RunnerLive = Layer.effect(
         harness.calls.push(call)
         return harness.run(call)
       },
-      execute: (command, args, options) => {
-        const call: RunnerCall = { method: 'execute', command, args, options }
-        harness.calls.push(call)
-        return harness.execute(call)
-      },
+      execute: () => Effect.die('execute not configured'),
     }
 
     return CommandRunner.of(api)
@@ -182,61 +176,6 @@ it.layer(TestLayer, { buildPerTest: true })('Workspace', (it) => {
       expect(first.message).toContain('Failed to run command (git rev-parse --show-toplevel)')
       expect(second.message).toBe(first.message)
       expect(Array.filter(harness.calls, (call) => call.method === 'run')).toHaveLength(1)
-    }),
-  )
-
-  it.effect('status reports installed hooks and probes them from the root', () =>
-    Effect.gen(function* () {
-      const harness = yield* Harness
-      setGitRoot(harness, '/repo\n')
-      harness.execute = (call) => {
-        expect(call).toMatchObject({
-          method: 'execute',
-          command: 'lefthook',
-          args: ['check-install'],
-        })
-        expect(call.options?.cwd).toBe('/repo')
-        return Effect.void
-      }
-
-      const workspace = yield* Workspace
-      const status = yield* workspace.status
-
-      expect(status).toEqual({ root: '/repo', gitHooksInstalled: true })
-      expect(Array.map(harness.calls, (call) => call.method)).toEqual(['run', 'execute'])
-    }),
-  )
-
-  it.effect('status reports missing hooks when the probe exits non-zero', () =>
-    Effect.gen(function* () {
-      const harness = yield* Harness
-      setGitRoot(harness, '/repo\n')
-      harness.execute = () =>
-        Effect.fail(CommandExitNonZero.make({ command: 'lefthook check-install', exitCode: 1 }))
-
-      const workspace = yield* Workspace
-      const status = yield* workspace.status
-
-      expect(status).toEqual({ root: '/repo', gitHooksInstalled: false })
-    }),
-  )
-
-  it.effect('status reports missing hooks when lefthook cannot run', () =>
-    Effect.gen(function* () {
-      const harness = yield* Harness
-      setGitRoot(harness, '/repo\n')
-      harness.execute = () =>
-        Effect.fail(
-          CommandRunError.make({
-            command: 'lefthook check-install',
-            cause: new Error('lefthook not found'),
-          }),
-        )
-
-      const workspace = yield* Workspace
-      const status = yield* workspace.status
-
-      expect(status).toEqual({ root: '/repo', gitHooksInstalled: false })
     }),
   )
 })

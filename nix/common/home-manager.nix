@@ -25,7 +25,6 @@
           };
         }
         # The manifest owns the home custom options; the home file owns native settings.
-        # Keep the wiring in sync with apps/cli/src/utils/nix-schema.nix.
         { custom = user.nixHomeConfigurations; }
         "${configRoot}/homes/${user.person}@${host.name}.nix"
       ]

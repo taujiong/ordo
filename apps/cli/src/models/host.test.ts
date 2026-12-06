@@ -3,8 +3,7 @@ import * as Effect from 'effect/Effect'
 import * as Schema from 'effect/Schema'
 
 import { HostSchema, HostUserSpecSchema } from '#/models/host.ts'
-import type { Host } from '#/models/host.ts'
-import { darwinHost, homeConfig, nixosHost, nixosSystemConfig } from '#/test-support.ts'
+import { darwinHost, homeConfig, nixosHost } from '#/test-support.ts'
 import { HostNameSchema } from '#/utils/common-schemas.ts'
 
 it.effect('HostSchema decodes a Linux host record', () =>
@@ -118,20 +117,5 @@ it.effect('HostNameSchema accepts a DNS label and rejects an invalid host', () =
 
     const error = yield* Schema.decodeEffect(HostNameSchema)('Bad_Host').pipe(Effect.flip)
     expect(error.message).toContain('is not a valid host identifier')
-  }),
-)
-
-it.effect('Host is pure data with its manifest key', () =>
-  Effect.sync(() => {
-    const host: Host = {
-      name: 'intel-nixos',
-      system: 'x86_64-linux',
-      nixSystemConfigurations: nixosSystemConfig(),
-      user: { person: 'alice', nixHomeConfigurations: homeConfig() },
-    }
-
-    expect(host.name).toBe('intel-nixos')
-    expect(host.system).toBe('x86_64-linux')
-    expect(host.user.person).toBe('alice')
   }),
 )

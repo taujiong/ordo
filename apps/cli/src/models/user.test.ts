@@ -3,7 +3,6 @@ import * as Effect from 'effect/Effect'
 import * as Schema from 'effect/Schema'
 
 import { UserSchema } from '#/models/user.ts'
-import type { User } from '#/models/user.ts'
 
 const SSH_KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
@@ -69,21 +68,5 @@ it.effect('UserSchema rejects invalid authorized user keys', () =>
     }).pipe(Effect.flip)
 
     expect(error.message).toContain('is not a valid user identifier')
-  }),
-)
-
-it.effect('User is pure data', () =>
-  Effect.sync(() => {
-    const user: User = {
-      name: 'alice',
-      email: 'alice@example.com',
-      sshPublicKey: SSH_KEY,
-      authorizedUsers: ['bob'],
-    }
-
-    expect(user.name).toBe('alice')
-    expect(user.email).toBe('alice@example.com')
-    expect(user.sshPublicKey).toBe(SSH_KEY)
-    expect(user.authorizedUsers).toEqual(['bob'])
   }),
 )

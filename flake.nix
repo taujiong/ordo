@@ -46,7 +46,6 @@
 
       # A host stores only a user spec; resolve it against the person registry so every
       # module sees one record with the login account (`name`) and contact address.
-      # Keep this resolution in sync with apps/cli/src/utils/nix-schema.nix.
       resolveUser =
         hostName:
         let

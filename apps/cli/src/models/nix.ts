@@ -1,13 +1,6 @@
 import * as Schema from 'effect/Schema'
 
-/**
- * Nix option types the alignment test compares against `nix eval`. The names are
- * normalized, not raw `option.type.name` values: `listOf` carries its element type
- * and the TOML type reports as `either`.
- */
-export type NixTypeSignature = 'bool' | 'listOf<str>' | 'toml'
-
-const bool = Schema.Boolean.annotate({ nixType: 'bool' })
+const bool = Schema.Boolean
 
 const TraefikRouterSchema = Schema.Struct({
   rule: Schema.String,
@@ -33,7 +26,7 @@ export const TraefikDynamicConfigSchema = Schema.Struct({
       services: Schema.Record(Schema.String, TraefikServiceSchema),
     }),
   ),
-}).annotate({ nixType: 'toml' })
+})
 
 const OpensshSchema = Schema.Struct({
   enable: bool,

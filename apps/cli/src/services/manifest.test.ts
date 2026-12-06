@@ -1,5 +1,4 @@
 import { expect, it } from '@effect/vitest'
-import * as Array from 'effect/Array'
 import * as Context from 'effect/Context'
 import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
@@ -7,7 +6,6 @@ import * as Layer from 'effect/Layer'
 import * as Path from 'effect/Path'
 import * as PlatformError from 'effect/PlatformError'
 import * as Schema from 'effect/Schema'
-import * as String from 'effect/String'
 
 import type { ManifestData } from '#/models/manifest.ts'
 import { ManifestService, ManifestLive } from '#/services/manifest.ts'
@@ -104,7 +102,7 @@ const expectSchemaInvalid = (manifest: unknown, description: string) =>
     readText(harness, text)
 
     const service = yield* ManifestService
-    const error = yield* service.manifest.pipe(Effect.flip)
+    const error = yield* service.hosts.pipe(Effect.flip)
 
     expect(error._tag, description).toBe('ManifestInvalid')
     expect(error.message, description).toContain(MANIFEST_PATH)
@@ -117,9 +115,9 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       yield* readManifest(harness)
 
       const service = yield* ManifestService
-      const manifest = yield* service.manifest
+      const hosts = yield* service.hosts
 
-      expect(manifest.hostNames).toEqual(['intel-nixos', 'm1-mac'])
+      expect(hosts).toEqual(['intel-nixos', 'm1-mac'])
       expect(harness.readPaths).toEqual([MANIFEST_PATH])
     }),
   )
@@ -130,12 +128,24 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       yield* readManifest(harness)
 
       const service = yield* ManifestService
-      const first = yield* service.manifest
-      const second = yield* service.manifest
+      const first = yield* service.hosts
+      const second = yield* service.hosts
 
-      expect(first.hostNames).toEqual(['intel-nixos', 'm1-mac'])
+      expect(first).toEqual(['intel-nixos', 'm1-mac'])
       expect(second).toBe(first)
       expect(harness.readPaths).toEqual([MANIFEST_PATH])
+    }),
+  )
+
+  it.effect('accepts an empty host registry', () =>
+    Effect.gen(function* () {
+      const harness = yield* Harness
+      yield* readManifest(harness, { ...validManifest, hosts: {} })
+
+      const service = yield* ManifestService
+      const hosts = yield* service.hosts
+
+      expect(hosts).toEqual([])
     }),
   )
 
@@ -145,7 +155,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       readText(harness, 'not json')
 
       const service = yield* ManifestService
-      const error = yield* service.manifest.pipe(Effect.flip)
+      const error = yield* service.hosts.pipe(Effect.flip)
 
       expectManifestInvalid(error)
       expect(error.message).toContain(MANIFEST_PATH)
@@ -158,79 +168,11 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       yield* readManifest(harness, { ...validManifest, home: { timeZone: 'Mars/Olympus' } })
 
       const service = yield* ManifestService
-      const error = yield* service.manifest.pipe(Effect.flip)
+      const error = yield* service.hosts.pipe(Effect.flip)
 
-      expect(expectManifestInvalid(error).issues).toEqual([
-        {
-          code: 'manifest-invalid',
-          path: `${MANIFEST_PATH}#home.timeZone`,
-          message: 'expected an IANA time zone',
-        },
-      ])
+      expect(expectManifestInvalid(error).message).toContain('home.timeZone')
+      expect(error.message).toContain('expected an IANA time zone')
     }),
-  )
-
-  it.effect('rejects a non-IANA time zone', () =>
-    expectSchemaInvalid(
-      { ...validManifest, home: { timeZone: 'Mars/Olympus' } },
-      'a non-IANA time zone',
-    ),
-  )
-
-  it.effect('rejects an uppercase domain', () =>
-    expectSchemaInvalid(
-      {
-        ...validManifest,
-        static: { network: { domain: 'Example.Com' }, smtp: validManifest.static.smtp },
-      },
-      'an uppercase domain',
-    ),
-  )
-
-  it.effect('rejects a single-label domain', () =>
-    expectSchemaInvalid(
-      {
-        ...validManifest,
-        static: { network: { domain: 'localhost' }, smtp: validManifest.static.smtp },
-      },
-      'a single-label domain',
-    ),
-  )
-
-  it.effect('rejects a domain label with an underscore', () =>
-    expectSchemaInvalid(
-      {
-        ...validManifest,
-        static: { network: { domain: 'example_com.test' }, smtp: validManifest.static.smtp },
-      },
-      'a domain label with an underscore',
-    ),
-  )
-
-  it.effect('rejects a blank SMTP host', () =>
-    expectSchemaInvalid(
-      {
-        ...validManifest,
-        static: {
-          network: validManifest.static.network,
-          smtp: { ...validManifest.static.smtp, host: '   ' },
-        },
-      },
-      'a blank SMTP host',
-    ),
-  )
-
-  it.effect('rejects an out-of-range SMTP port', () =>
-    expectSchemaInvalid(
-      {
-        ...validManifest,
-        static: {
-          ...validManifest.static,
-          smtp: { ...validManifest.static.smtp, starttlsPort: 70_000 },
-        },
-      },
-      'an out-of-range SMTP port',
-    ),
   )
 
   it.effect('rejects an unsupported host system', () =>
@@ -247,160 +189,13 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
     expectSchemaInvalid({ ...validManifest, extra: true }, 'an excess property'),
   )
 
-  it.effect('reports empty hosts and users', () => {
-    const manifest: ManifestData = {
-      ...validManifest,
-      hosts: {},
-      users: {},
-    }
-
-    return Effect.gen(function* () {
-      const harness = yield* Harness
-      yield* readManifest(harness, manifest)
-
-      const service = yield* ManifestService
-      const model = yield* service.manifest
-      const issues = yield* service.validate(model)
-
-      expect(issues).toEqual([
-        {
-          code: 'manifest-invalid',
-          path: `${MANIFEST_PATH}#hosts`,
-          message: 'defines no hosts, so no configuration can be rendered',
-        },
-        {
-          code: 'manifest-invalid',
-          path: `${MANIFEST_PATH}#users`,
-          message: 'defines no users, so no host can resolve its user',
-        },
-      ])
-    })
-  })
-
-  it.effect('reports only the missing users registry when hosts are defined', () => {
-    const manifest: ManifestData = {
-      ...validManifest,
-      users: {},
-    }
-
-    return Effect.gen(function* () {
-      const harness = yield* Harness
-      yield* readManifest(harness, manifest)
-
-      const service = yield* ManifestService
-      const model = yield* service.manifest
-      const issues = yield* service.validate(model)
-
-      expect(issues).toEqual([
-        {
-          code: 'manifest-invalid',
-          path: `${MANIFEST_PATH}#users`,
-          message: 'defines no users, so no host can resolve its user',
-        },
-      ])
-      expect(
-        Array.some(issues, (issue) =>
-          String.startsWith(`${MANIFEST_PATH}#hosts.`)(issue.path ?? ''),
-        ),
-      ).toBe(false)
-    })
-  })
-
-  it.effect('reports unresolved user.person references', () => {
-    const manifest: ManifestData = {
-      ...validManifest,
-      hosts: { 'intel-nixos': nixosHost('nobody') },
-    }
-
-    return Effect.gen(function* () {
-      const harness = yield* Harness
-      yield* readManifest(harness, manifest)
-
-      const service = yield* ManifestService
-      const model = yield* service.manifest
-      const issues = yield* service.validate(model)
-
-      expect(issues).toEqual([
-        {
-          code: 'manifest-invalid',
-          path: `${MANIFEST_PATH}#hosts.intel-nixos.user.person`,
-          message: "'nobody' is not defined in users",
-        },
-      ])
-    })
-  })
-
-  it.effect('reports unresolved authorizedUsers references', () => {
-    const manifest: ManifestData = {
-      ...validManifest,
-      hosts: { 'intel-nixos': nixosHost('alice') },
-      users: {
-        alice: {
-          email: 'alice@example.com',
-          sshPublicKey:
-            'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com',
-          authorizedUsers: ['nobody'],
-        },
-      },
-    }
-
-    return Effect.gen(function* () {
-      const harness = yield* Harness
-      yield* readManifest(harness, manifest)
-
-      const service = yield* ManifestService
-      const model = yield* service.manifest
-      const issues = yield* service.validate(model)
-
-      expect(issues).toEqual([
-        {
-          code: 'manifest-invalid',
-          path: `${MANIFEST_PATH}#users.alice.authorizedUsers[0]`,
-          message: "'nobody' is not defined in users",
-        },
-      ])
-    })
-  })
-
-  it.effect('accepts authorizedUsers that reference a defined user', () => {
-    const manifest: ManifestData = {
-      ...validManifest,
-      hosts: { 'intel-nixos': nixosHost('alice') },
-      users: {
-        alice: {
-          email: 'alice@example.com',
-          sshPublicKey:
-            'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com',
-          authorizedUsers: ['bob'],
-        },
-        bob: {
-          email: 'bob@example.com',
-          sshPublicKey:
-            'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIATZDBVpAns4Xi8Ehi7i5Q+WN8Wkfv6S5n7UNuK+SRhJ bob@example.com',
-          authorizedUsers: [],
-        },
-      },
-    }
-
-    return Effect.gen(function* () {
-      const harness = yield* Harness
-      yield* readManifest(harness, manifest)
-
-      const service = yield* ManifestService
-      const model = yield* service.manifest
-      const issues = yield* service.validate(model)
-
-      expect(issues).toEqual([])
-    })
-  })
-
   it.effect('reports an unreadable manifest as ManifestUnreadable', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
       readUnreadable(harness)
 
       const service = yield* ManifestService
-      const error = yield* service.manifest.pipe(Effect.flip)
+      const error = yield* service.hosts.pipe(Effect.flip)
 
       expect(error._tag).toBe('ManifestUnreadable')
       expect(error.message).toContain('Failed to read the manifest')

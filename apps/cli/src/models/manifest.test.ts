@@ -1,13 +1,9 @@
 import { expect, it } from '@effect/vitest'
-import * as Array from 'effect/Array'
 import * as Effect from 'effect/Effect'
-import * as Option from 'effect/Option'
-import * as Order from 'effect/Order'
-import * as Record from 'effect/Record'
 
 import { Manifest } from '#/models/manifest.ts'
 import type { ManifestData } from '#/models/manifest.ts'
-import { darwinHost, homeConfig, nixosHost } from '#/test-support.ts'
+import { darwinHost, nixosHost } from '#/test-support.ts'
 
 const SSH_KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
@@ -45,99 +41,19 @@ const validData: ManifestData = {
 
 const resolveManifest = (data: unknown = validData) => Manifest.fromUnknown(data)
 
-it.effect('builds pure host and user data', () =>
+it.effect('decodes a manifest and exposes sorted host names', () =>
   Effect.gen(function* () {
     const manifest = yield* resolveManifest()
-    const intelNixos = manifest.hosts['intel-nixos']
-    const m1Mac = manifest.hosts['m1-mac']
-    const alice = manifest.users['alice']
-    if (intelNixos === undefined || m1Mac === undefined || alice === undefined) {
-      throw new Error('missing resolved records')
-    }
 
     expect(manifest.hostNames).toEqual(['intel-nixos', 'm1-mac'])
-    expect(Array.sort(Record.keys(manifest.hosts), Order.String)).toEqual(['intel-nixos', 'm1-mac'])
-    expect(Array.sort(Record.keys(manifest.users), Order.String)).toEqual(['alice', 'bob'])
-    expect(manifest.home).toEqual(validData.home)
-    expect(manifest.static).toEqual(validData.static)
-
-    expect(alice.name).toBe('alice')
-    expect(alice.email).toBe('alice@example.com')
-    expect(alice.authorizedUsers).toEqual(['bob'])
-
-    expect(intelNixos.name).toBe('intel-nixos')
-    expect(intelNixos.system).toBe('x86_64-linux')
-    expect(intelNixos.user).toEqual({ person: 'alice', nixHomeConfigurations: homeConfig() })
-    expect(m1Mac.user.name).toBe('alice')
-    expect(m1Mac.user.email).toBe('alice@example.com')
   }),
 )
 
-it.effect('resolveUser and resolveHost return pure data or none', () =>
-  Effect.gen(function* () {
-    const manifest = yield* resolveManifest()
-    const intelNixos = manifest.resolveHost('intel-nixos')
-    const alice = manifest.resolveUser('alice')
-
-    expect(Option.isSome(intelNixos)).toBe(true)
-    expect(Option.isSome(alice)).toBe(true)
-    if (Option.isSome(intelNixos) && Option.isSome(alice)) {
-      expect(intelNixos.value.name).toBe('intel-nixos')
-      expect(alice.value.name).toBe('alice')
-    }
-
-    expect(Option.isNone(manifest.resolveHost('missing'))).toBe(true)
-    expect(Option.isNone(manifest.resolveUser('missing'))).toBe(true)
-  }),
-)
-
-it.effect('does not resolve inherited object properties', () =>
-  Effect.gen(function* () {
-    const manifest = yield* resolveManifest()
-
-    expect(Option.isNone(manifest.resolveHost('constructor'))).toBe(true)
-    expect(Option.isNone(manifest.resolveUser('constructor'))).toBe(true)
-    expect(Option.isNone(manifest.resolveUser('__proto__'))).toBe(true)
-  }),
-)
-
-it.effect('keeps a __proto__ user as an own registry entry', () =>
-  Effect.gen(function* () {
-    const data = { ...validData, users: { ...validData.users } }
-    Object.defineProperty(data.users, '__proto__', {
-      configurable: true,
-      enumerable: true,
-      value: {
-        email: 'proto@example.com',
-        sshPublicKey: SSH_KEY,
-        authorizedUsers: [],
-      },
-      writable: true,
-    })
-
-    const manifest = yield* resolveManifest(data)
-    const protoUser = manifest.resolveUser('__proto__')
-
-    expect(Object.getPrototypeOf(manifest.users)).toBe(Object.prototype)
-    expect(Array.sort(Record.keys(manifest.users), Order.String)).toEqual([
-      '__proto__',
-      'alice',
-      'bob',
-    ])
-    expect(Option.isSome(protoUser)).toBe(true)
-    if (Option.isSome(protoUser)) {
-      expect(protoUser.value.name).toBe('__proto__')
-      expect(protoUser.value.email).toBe('proto@example.com')
-    }
-  }),
-)
-
-it.effect('allows empty hosts and users for the services to validate', () =>
+it.effect('allows empty hosts and users', () =>
   Effect.gen(function* () {
     const manifest = yield* resolveManifest({ ...validData, hosts: {}, users: {} })
 
     expect(manifest.hostNames).toEqual([])
-    expect(manifest.users).toEqual({})
   }),
 )
 
@@ -280,18 +196,6 @@ it.effect('rejects a non-object manifest', () =>
     expect(error.issues[0]?.path).toBe('')
     expect(error.issues[0]?.message).toContain('Expected')
     expect(error.message).toContain('Expected')
-  }),
-)
-
-it.effect('rejects a missing user reference only when the service validates relations', () =>
-  Effect.gen(function* () {
-    const manifest = yield* resolveManifest({
-      ...validData,
-      hosts: { 'intel-nixos': nixosHost('nobody') },
-    })
-
-    expect(Option.isNone(manifest.resolveUser('nobody'))).toBe(true)
-    expect(Option.isSome(manifest.resolveHost('intel-nixos'))).toBe(true)
   }),
 )
 

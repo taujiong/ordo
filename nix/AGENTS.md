@@ -14,7 +14,7 @@
 
 ## Custom options
 
-`manifest.hosts.<host>.nixSystemConfigurations` and `manifest.hosts.<host>.user.nixHomeConfigurations` configure every `custom.*` option; `apps/cli/src/models/nix.ts` defines `NixOSSchema`, `DarwinSchema`, and `HomeManagerSchema`, and `system` selects the platform schema. Every option is required and the schema has no defaults, so a host lists the full surface its system supports. Each domain declares its own options: NixOS modules in `nix/nixos/`, nix-darwin modules in `nix/darwin/`, and home-manager modules in `nix/home/`. Do not share option declarations through `nix/common/`.
+`manifest.hosts.<host>.nixSystemConfigurations` and `manifest.hosts.<host>.user.nixHomeConfigurations` configure every `custom.*` option. The manifest schema (`apps/cli/src/models/nix.ts`) has no defaults, so a host lists the full surface its system supports; `system` selects the platform surface. Nix declarations may still default a switch to `false`, but the schema requires every value. Keep the CLI schema in sync with `nix/` by hand when an option changes. Each domain declares its own options: NixOS modules in `nix/nixos/`, nix-darwin modules in `nix/darwin/`, and home-manager modules in `nix/home/`. Do not share option declarations through `nix/common/`.
 
 - Service switches use `lib.mkEnableOption`, which supplies the implicit `false` default, but the manifest schema requires every switch and every host sets it explicitly, so the configuration never relies on that default. The module gates on the switch and sets the native enable inside the gate; the manifest never sets the native enable.
 - Declare options under one `options.custom.<service>` attrset, even when the module has a single option.
@@ -22,7 +22,7 @@
 - Options without a natural switch keep their own names: `custom.traefik.dynamicConfigOptions` is data. The Nix module keeps its own default, but the manifest still requires a value.
 - Native NixOS, nix-darwin, and home-manager settings belong in `config/hosts/<host>/default.nix` or `config/homes/<person>@<host>.nix`, never in JSON.
 - Modules under `nix/` may contribute native options directly; `custom.*` is the user-facing configuration surface, not the only internal interface. `nix/nixos/vaultwarden.nix` writing `services.traefik.dynamicConfigOptions` is the current example.
-- Keep install-time state out of the manifest: `internal.restic` is declared in `nix/nixos/restic.nix`, contributes from `postgresql.nix` and `vaultwarden.nix`, and a host's `default.nix` sets its repository. `internal.*` is not part of the CLI schema or the alignment test.
+- Keep install-time state out of the manifest: `internal.restic` is declared in `nix/nixos/restic.nix`, contributes from `postgresql.nix` and `vaultwarden.nix`, and a host's `default.nix` sets its repository. `internal.*` is not part of the manifest contract.
 - Install-time exceptions: `nix/nixos/raid.nix` follows `boot.swraid.enable` because disko or `hardware.nix` owns it; it has no `custom` switch. Always-on baseline modules (sops, users, nix gc, home programs) have no switch.
 
 | Domain       | Options                                                        | Native gate                     |

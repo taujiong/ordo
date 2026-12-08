@@ -1,9 +1,11 @@
 import { expect, it } from '@effect/vitest'
 import * as Effect from 'effect/Effect'
+import * as Option from 'effect/Option'
 import * as Schema from 'effect/Schema'
 
-import { HostSchema, HostUserSpecSchema } from '#/models/host.ts'
-import { darwinHost, homeConfig, nixosHost } from '#/test-support.ts'
+import { Host, HostSchema, HostUserSpecSchema } from '#/models/host.ts'
+import { Manifest } from '#/models/manifest.ts'
+import { darwinHost, homeConfig, nixosHost, validManifest } from '#/test-support.ts'
 import { HostNameSchema } from '#/utils/common-schemas.ts'
 
 it.effect('HostSchema decodes a Linux host record', () =>
@@ -117,5 +119,55 @@ it.effect('HostNameSchema accepts a DNS label and rejects an invalid host', () =
 
     const error = yield* Schema.decodeEffect(HostNameSchema)('Bad_Host').pipe(Effect.flip)
     expect(error.message).toContain('is not a valid host identifier')
+  }),
+)
+
+const resolveHost = (data = validManifest, name = 'intel-nixos') =>
+  Effect.gen(function* () {
+    const manifest = yield* Manifest.fromUnknown(data)
+    return Option.getOrThrow(manifest.resolveHost(name))
+  })
+
+it.effect('Host exposes its name, platform, and resolved account', () =>
+  Effect.gen(function* () {
+    const host = yield* resolveHost()
+
+    expect(host).toBeInstanceOf(Host)
+    expect(host.name).toBe('intel-nixos')
+    expect(host.isDarwin).toBe(false)
+    expect(host.nixSystemConfigurationAttr).toBe('nixosConfigurations')
+    expect(host.accountName).toBe('alice')
+    expect(Option.map(host.user, (user) => user.name)).toEqual(Option.some('alice'))
+  }),
+)
+
+it.effect('Host reports Darwin and an explicit account-name override', () =>
+  Effect.gen(function* () {
+    const data = {
+      ...validManifest,
+      hosts: {
+        ...validManifest.hosts,
+        'm1-mac': {
+          ...darwinHost('alice'),
+          user: {
+            ...darwinHost('alice').user,
+            name: 'alice-corp',
+          },
+        },
+      },
+    }
+    const host = yield* resolveHost(data, 'm1-mac')
+
+    expect(host.isDarwin).toBe(true)
+    expect(host.nixSystemConfigurationAttr).toBe('darwinConfigurations')
+    expect(host.accountName).toBe('alice-corp')
+  }),
+)
+
+it.effect('Host.user is empty when the referenced person is absent', () =>
+  Effect.gen(function* () {
+    const host = yield* resolveHost({ ...validManifest, users: {} })
+
+    expect(Option.isNone(host.user)).toBe(true)
   }),
 )

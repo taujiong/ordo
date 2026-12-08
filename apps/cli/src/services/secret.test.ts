@@ -1,7 +1,12 @@
+import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import { expect, it } from '@effect/vitest'
+import * as Deferred from 'effect/Deferred'
 import * as Effect from 'effect/Effect'
+import * as Fiber from 'effect/Fiber'
+import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Path from 'effect/Path'
+import * as Stream from 'effect/Stream'
 
 import { CommandRunError, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi, CommandRunResult } from '#/services/command-runner.ts'
@@ -33,6 +38,7 @@ const decrypt = (
           Layer.mergeAll(
             Layer.succeed(CommandRunner, runner),
             Layer.succeed(Workspace, workspace),
+            FileSystem.layerNoop({}),
             Path.layer,
           ),
         ),
@@ -266,3 +272,350 @@ it.effect('propagates a workspace resolution failure', () => {
     expect(error).toBe(failure)
   })
 })
+
+interface StdinCall {
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+  readonly stdin: string
+}
+
+const stdinRunner = (calls: StdinCall[], result: CommandRunResult) =>
+  makeRunnerRun((command, args, options) =>
+    Effect.gen(function* () {
+      const input = options?.stdin
+      const stdin =
+        input === undefined
+          ? ''
+          : typeof input === 'string'
+            ? input
+            : yield* Stream.mkString(Stream.decodeText(input as Stream.Stream<Uint8Array>))
+
+      calls.push({ command, args, stdin })
+      return result
+    }),
+  )
+
+const nodeServices = Layer.mergeAll(NodeFileSystem.layer, Path.layer)
+
+const provideNodeServices = <A, E, R>(program: Effect.Effect<A, E, R>) =>
+  program.pipe(
+    // The Node platform layers have no scoped resources, so one test may build them.
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide
+    Effect.provide(nodeServices),
+  )
+
+/** Runs `use` against a fresh workspace root and removes the root afterwards. */
+const inTempWorkspace = <A, E, R>(
+  use: (root: string) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R | FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    return yield* Effect.acquireUseRelease(
+      fs.makeTempDirectory({ prefix: 'ordo-secret-test-' }).pipe(Effect.orDie),
+      use,
+      (root) => fs.remove(root, { recursive: true, force: true }).pipe(Effect.orDie),
+    )
+  })
+
+interface SecretWorkspace {
+  readonly root: string
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly directory: string
+  readonly target: string
+  readonly config: string
+}
+
+const withSecretWorkspace = <A, E, R>(
+  use: (workspace: SecretWorkspace) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R | FileSystem.FileSystem | Path.Path> =>
+  inTempWorkspace((root) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = path.join(root, 'config/secrets/tofu')
+      const target = path.join(directory, 'foundation.yaml')
+      const config = path.join(root, 'config/.sops.yaml')
+      return yield* use({ root, fs, path, directory, target, config })
+    }),
+  )
+
+const setValues = (
+  runner: CommandRunnerApi,
+  workspace: WorkspaceApi,
+  values: Readonly<Record<string, string>>,
+  secretId: string = id,
+) =>
+  Effect.gen(function* () {
+    const secret = yield* Secret
+    yield* secret.set({ id: secretId, values })
+  }).pipe(
+    // This test layer has no scoped resources, so building it per invocation is safe.
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide
+    Effect.provide(
+      SecretLive.pipe(
+        Layer.provide(
+          Layer.mergeAll(Layer.succeed(CommandRunner, runner), Layer.succeed(Workspace, workspace)),
+        ),
+      ),
+    ),
+  )
+
+const writeValues = (
+  runner: CommandRunnerApi,
+  root: string,
+  values: Readonly<Record<string, string>>,
+  secretId: string = id,
+) => setValues(runner, makeWorkspace(Effect.succeed(root)), values, secretId)
+
+const tempPattern = /^\.ordo-secret-[0-9a-f]{24}\.yaml$/
+
+/** Asserts the target content and that no temporary file or directory survives. */
+const expectSecretState = (
+  workspace: SecretWorkspace,
+  content: string,
+  entries: ReadonlyArray<string> = ['foundation.yaml'],
+) =>
+  Effect.gen(function* () {
+    const actualContent = yield* workspace.fs.readFileString(workspace.target)
+    const actualEntries = yield* workspace.fs.readDirectory(workspace.directory)
+    expect(actualContent).toBe(content)
+    expect(actualEntries).toEqual(entries)
+  }).pipe(Effect.orDie)
+
+it.effect('updates an existing file through a same-directory temporary copy', () =>
+  withSecretWorkspace((workspace) =>
+    Effect.gen(function* () {
+      const calls: StdinCall[] = []
+      const runner = stdinRunner(calls, { exitCode: 0, stdout: '', stderr: '' })
+      const ciphertext = new TextEncoder().encode('AGE-CIPHERTEXT')
+      yield* workspace.fs.makeDirectory(workspace.directory, { recursive: true }).pipe(Effect.orDie)
+      yield* workspace.fs.writeFile(workspace.target, ciphertext).pipe(Effect.orDie)
+
+      yield* writeValues(runner, workspace.root, { smtp_password: 'hunter2' })
+
+      expect(calls).toHaveLength(1)
+      const args = calls[0]?.args ?? []
+      const temp = args[4] ?? ''
+      expect(args.slice(0, 4)).toEqual(['--config', workspace.config, 'set', '--value-stdin'])
+      expect(args[5]).toBe('["smtp_password"]')
+      expect(workspace.path.dirname(temp)).toBe(workspace.directory)
+      expect(workspace.path.basename(temp)).toMatch(tempPattern)
+      expect(calls[0]?.stdin).toBe(JSON.stringify('hunter2'))
+
+      yield* expectSecretState(workspace, 'AGE-CIPHERTEXT')
+      const info = yield* workspace.fs.stat(workspace.target).pipe(Effect.orDie)
+      expect(info.mode & 0o777).toBe(0o600)
+    }),
+  ).pipe(provideNodeServices),
+)
+
+it.effect('creates a missing file in one encryption without leftovers', () =>
+  withSecretWorkspace((workspace) =>
+    Effect.gen(function* () {
+      const calls: StdinCall[] = []
+      const runner = stdinRunner(calls, {
+        exitCode: 0,
+        stdout: 'CREATED-CIPHERTEXT',
+        stderr: '',
+      })
+
+      yield* writeValues(runner, workspace.root, { smtp_password: 'hunter2' })
+
+      expect(calls).toEqual([
+        {
+          command: 'sops',
+          args: [
+            '--config',
+            workspace.config,
+            'encrypt',
+            '--input-type',
+            'json',
+            '--output-type',
+            'yaml',
+            '--filename-override',
+            workspace.target,
+          ],
+          stdin: JSON.stringify({ smtp_password: 'hunter2' }),
+        },
+      ])
+      yield* expectSecretState(workspace, 'CREATED-CIPHERTEXT')
+      const info = yield* workspace.fs.stat(workspace.target).pipe(Effect.orDie)
+      expect(info.mode & 0o777).toBe(0o600)
+    }),
+  ).pipe(provideNodeServices),
+)
+
+it.effect('writes several values with one encryption for a new file', () =>
+  withSecretWorkspace((workspace) =>
+    Effect.gen(function* () {
+      const calls: StdinCall[] = []
+      const runner = stdinRunner(calls, { exitCode: 0, stdout: 'CIPHERTEXT', stderr: '' })
+
+      yield* writeValues(runner, workspace.root, { b: 'two', a: 'one' })
+
+      expect(calls).toHaveLength(1)
+      expect(calls[0]?.stdin).toBe(JSON.stringify({ a: 'one', b: 'two' }))
+      yield* expectSecretState(workspace, 'CIPHERTEXT')
+    }),
+  ).pipe(provideNodeServices),
+)
+
+it.effect('applies one sops set per key for an existing file', () =>
+  withSecretWorkspace((workspace) =>
+    Effect.gen(function* () {
+      const calls: StdinCall[] = []
+      const runner = stdinRunner(calls, { exitCode: 0, stdout: '', stderr: '' })
+      yield* workspace.fs.makeDirectory(workspace.directory, { recursive: true }).pipe(Effect.orDie)
+      yield* workspace.fs.writeFileString(workspace.target, 'AGE-CIPHERTEXT').pipe(Effect.orDie)
+
+      yield* writeValues(runner, workspace.root, { b: 'two', a: 'one' })
+
+      expect(calls.map((call) => call.args.slice(0, 4))).toEqual([
+        ['--config', workspace.config, 'set', '--value-stdin'],
+        ['--config', workspace.config, 'set', '--value-stdin'],
+      ])
+      expect(calls.map((call) => call.args[5])).toEqual(['["a"]', '["b"]'])
+      expect(calls.map((call) => call.stdin)).toEqual([
+        JSON.stringify('one'),
+        JSON.stringify('two'),
+      ])
+      const temps = calls.map((call) => call.args[4] ?? '')
+      expect(new Set(temps).size).toBe(1)
+      expect(workspace.path.dirname(temps[0] ?? '')).toBe(workspace.directory)
+      expect(workspace.path.basename(temps[0] ?? '')).toMatch(tempPattern)
+      yield* expectSecretState(workspace, 'AGE-CIPHERTEXT')
+    }),
+  ).pipe(provideNodeServices),
+)
+
+it.effect('does nothing when there are no values to write', () =>
+  withSecretWorkspace((workspace) =>
+    Effect.gen(function* () {
+      const runner = makeRunnerRun(() => Effect.die('sops must not run'))
+
+      yield* writeValues(runner, workspace.root, {})
+
+      const exists = yield* workspace.fs.exists(workspace.directory)
+      expect(exists).toBe(false)
+    }),
+  ).pipe(provideNodeServices),
+)
+
+it.effect('reports a failed set and removes the temporary file', () =>
+  withSecretWorkspace((workspace) =>
+    Effect.gen(function* () {
+      const calls: StdinCall[] = []
+      const runner = stdinRunner(calls, {
+        exitCode: 7,
+        stdout: '',
+        stderr: 'sops could not set the value',
+      })
+      yield* workspace.fs.makeDirectory(workspace.directory, { recursive: true }).pipe(Effect.orDie)
+      yield* workspace.fs.writeFileString(workspace.target, 'AGE-CIPHERTEXT').pipe(Effect.orDie)
+
+      const error = yield* writeValues(runner, workspace.root, {
+        smtp_password: 'super-secret',
+      }).pipe(Effect.flip)
+
+      expect(error._tag).toBe('SecretSetError')
+      if (error._tag !== 'SecretSetError') return
+      expect(error.operation).toBe('set')
+      expect(error.exitCode).toBe(7)
+      expect(error.message).toContain(workspace.target)
+      expect(error.message).toContain('exited with code 7')
+      expect(error.message).not.toContain('super-secret')
+      yield* expectSecretState(workspace, 'AGE-CIPHERTEXT')
+    }),
+  ).pipe(provideNodeServices),
+)
+
+it.effect('reports a failed creation without leaking the value or leaving temp files', () =>
+  withSecretWorkspace((workspace) =>
+    Effect.gen(function* () {
+      const calls: StdinCall[] = []
+      const runner = stdinRunner(calls, {
+        exitCode: 3,
+        stdout: '',
+        stderr: 'no creation rule matched',
+      })
+
+      const error = yield* writeValues(runner, workspace.root, {
+        smtp_password: 'super-secret',
+      }).pipe(Effect.flip)
+
+      expect(error._tag).toBe('SecretSetError')
+      if (error._tag !== 'SecretSetError') return
+      expect(error.operation).toBe('create')
+      expect(error.exitCode).toBe(3)
+      expect(error.message).toContain('no creation rule matched')
+      expect(error.message).not.toContain('super-secret')
+      const exists = yield* workspace.fs.exists(workspace.target)
+      const entries = yield* workspace.fs.readDirectory(workspace.directory).pipe(Effect.orDie)
+      expect(exists).toBe(false)
+      expect(entries).toEqual([])
+    }),
+  ).pipe(provideNodeServices),
+)
+
+it.effect('rejects an invalid id before touching the filesystem', () =>
+  withSecretWorkspace((workspace) =>
+    Effect.gen(function* () {
+      const runner = makeRunnerRun(() => Effect.die('sops must not run'))
+
+      const error = yield* writeValues(
+        runner,
+        workspace.root,
+        { smtp_password: 'x' },
+        '../outside',
+      ).pipe(Effect.flip)
+
+      const exists = yield* workspace.fs.exists(workspace.path.join(workspace.root, 'config'))
+      expect(error._tag).toBe('SecretIdError')
+      expect(exists).toBe(false)
+    }),
+  ).pipe(provideNodeServices),
+)
+
+it.effect('propagates a workspace failure before writing', () =>
+  inTempWorkspace((root) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const failure = WorkspaceNotFound.make({ from: root, cause: new Error('boom') })
+      const error = yield* setValues(
+        makeRunnerRun(() => Effect.die('sops must not run')),
+        makeWorkspace(Effect.fail(failure)),
+        { smtp_password: 'x' },
+      ).pipe(Effect.flip)
+
+      const exists = yield* fs.exists(path.join(root, 'config'))
+      expect(error).toBe(failure)
+      expect(exists).toBe(false)
+    }),
+  ).pipe(provideNodeServices),
+)
+
+it.effect('removes the temporary file when the write is interrupted', () =>
+  withSecretWorkspace((workspace) =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>()
+      const runner = makeRunnerRun(() =>
+        Effect.gen(function* () {
+          yield* Deferred.succeed(started, undefined)
+          return yield* Effect.never
+        }),
+      )
+      yield* workspace.fs.makeDirectory(workspace.directory, { recursive: true }).pipe(Effect.orDie)
+      yield* workspace.fs.writeFileString(workspace.target, 'AGE-CIPHERTEXT').pipe(Effect.orDie)
+
+      const fiber = yield* writeValues(runner, workspace.root, {
+        smtp_password: 'hunter2',
+      }).pipe(Effect.forkChild)
+      yield* Deferred.await(started)
+      yield* Fiber.interrupt(fiber)
+
+      yield* expectSecretState(workspace, 'AGE-CIPHERTEXT')
+    }),
+  ).pipe(provideNodeServices),
+)

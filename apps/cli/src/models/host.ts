@@ -1,9 +1,12 @@
 import * as Effect from 'effect/Effect'
+import type * as Option from 'effect/Option'
 import * as Schema from 'effect/Schema'
 import * as SchemaGetter from 'effect/SchemaGetter'
 import type * as SchemaIssue from 'effect/SchemaIssue'
 
+import type { Manifest } from '#/models/manifest.ts'
 import { DarwinSchema, HomeManagerSchema, NixOSSchema } from '#/models/nix.ts'
+import type { User } from '#/models/user.ts'
 import { AccountNameSchema, EmailSchema, UserNameSchema } from '#/utils/common-schemas.ts'
 
 const DARWIN_SYSTEMS = ['aarch64-darwin'] as const
@@ -97,3 +100,38 @@ export const HostSchema = Schema.Unknown.pipe(
     encode: SchemaGetter.transform((host: HostData) => host as unknown),
   }),
 )
+
+/** A decoded host. Expose additional fields through getters when a consumer needs them. */
+export class Host {
+  private readonly manifest: Manifest
+  private readonly data: HostData
+  private readonly nameValue: string
+
+  constructor(manifest: Manifest, data: HostData, name: string) {
+    this.manifest = manifest
+    this.data = data
+    this.nameValue = name
+  }
+
+  get name(): string {
+    return this.nameValue
+  }
+
+  get isDarwin(): boolean {
+    return isSystem(DARWIN_SYSTEMS, this.data.system)
+  }
+
+  /** The flake output that holds this host's system configuration. */
+  get nixSystemConfigurationAttr(): 'nixosConfigurations' | 'darwinConfigurations' {
+    return this.isDarwin ? 'darwinConfigurations' : 'nixosConfigurations'
+  }
+
+  /** The resolved Linux login account: the explicit override or the person. */
+  get accountName(): string {
+    return this.data.user.name ?? this.data.user.person
+  }
+
+  get user(): Option.Option<User> {
+    return this.manifest.resolveUser(this.data.user.person)
+  }
+}

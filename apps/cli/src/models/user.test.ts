@@ -2,7 +2,7 @@ import { expect, it } from '@effect/vitest'
 import * as Effect from 'effect/Effect'
 import * as Schema from 'effect/Schema'
 
-import { UserSchema } from '#/models/user.ts'
+import { User, UserSchema } from '#/models/user.ts'
 
 const SSH_KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
@@ -70,3 +70,7 @@ it.effect('UserSchema rejects invalid authorized user keys', () =>
     expect(error.message).toContain('is not a valid user identifier')
   }),
 )
+
+it('User exposes its name', () => {
+  expect(new User('alice').name).toBe('alice')
+})

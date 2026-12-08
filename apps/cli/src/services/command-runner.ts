@@ -6,16 +6,23 @@ import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
 import * as CommandLine from 'effect/process/CommandLine'
 import * as Schema from 'effect/Schema'
 import * as Stream from 'effect/Stream'
+import * as String from 'effect/String'
 
+/**
+ * A command that exited non-zero. `stderr` is set only by callers that captured
+ * it with `run`; `execute` inherits it and therefore leaves it unset.
+ */
 export class CommandExitNonZero extends Schema.TaggedError<CommandExitNonZero, {}>()(
   'CommandExitNonZero',
   {
     command: Schema.String,
     exitCode: Schema.Finite,
+    stderr: Schema.optional(Schema.String),
   },
 ) {
   override get message() {
-    return `Command (${this.command}) exited with code ${this.exitCode}`
+    const detail = String.trim(this.stderr ?? '')
+    return `Command (${this.command}) exited with code ${this.exitCode}${detail === '' ? '' : `\n${detail}`}`
   }
 }
 

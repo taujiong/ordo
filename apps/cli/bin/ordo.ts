@@ -19,9 +19,8 @@ const WorkspaceLayer = Layer.provideMerge(
   Layer.provideMerge(CommandRunnerLive, NodeServices.layer),
 )
 
-const AppLayer = Layer.provideMerge(
-  ManifestLive,
-  Layer.provideMerge(TofuLive, Layer.provideMerge(SecretLive, WorkspaceLayer)),
-)
+const CoreLayer = Layer.provideMerge(SecretLive, WorkspaceLayer)
+
+const AppLayer = Layer.provideMerge(ManifestLive, Layer.provideMerge(TofuLive, CoreLayer))
 
 NodeRuntime.runMain(Command.run(program, { version: pkg.version }).pipe(Effect.provide(AppLayer)))

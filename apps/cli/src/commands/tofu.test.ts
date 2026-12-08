@@ -22,9 +22,9 @@ it.layer(CliTestLayer, { buildPerTest: true })('tofu command', (it) => {
   for (const stage of TOFU_STAGES) {
     it.effect(`invokes tofu for the ${stage} stage`, () => {
       const calls: TofuCall[] = []
-      const tofu = makeTofu((invokedStage, args) =>
+      const tofu = makeTofu((invokedStage, args, options) =>
         Effect.sync(() => {
-          calls.push({ stage: invokedStage, args })
+          calls.push({ stage: invokedStage, args, options })
         }),
       )
 
@@ -32,7 +32,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('tofu command', (it) => {
         Effect.gen(function* () {
           yield* runTofuCli([stage, 'plan'])
 
-          expect(calls).toEqual([{ stage, args: ['plan'] }])
+          expect(calls).toEqual([{ stage, args: ['plan'], options: { checkSecrets: true } }])
         }),
       )
     })
@@ -40,9 +40,9 @@ it.layer(CliTestLayer, { buildPerTest: true })('tofu command', (it) => {
 
   it.effect('forwards flags after -- to tofu', () => {
     const calls: TofuCall[] = []
-    const tofu = makeTofu((stage, args) =>
+    const tofu = makeTofu((stage, args, options) =>
       Effect.sync(() => {
-        calls.push({ stage, args })
+        calls.push({ stage, args, options })
       }),
     )
 
@@ -51,6 +51,25 @@ it.layer(CliTestLayer, { buildPerTest: true })('tofu command', (it) => {
         yield* runTofuCli(['foundation', 'apply', '--', '-auto-approve'])
 
         expect(calls[0]?.args).toEqual(['apply', '-auto-approve'])
+      }),
+    )
+  })
+
+  it.effect('passes --skip-secret-check through to the service', () => {
+    const calls: TofuCall[] = []
+    const tofu = makeTofu((stage, args, options) =>
+      Effect.sync(() => {
+        calls.push({ stage, args, options })
+      }),
+    )
+
+    return withTofu(tofu)(
+      Effect.gen(function* () {
+        yield* runTofuCli(['foundation', 'plan', '--skip-secret-check'])
+
+        expect(calls).toEqual([
+          { stage: 'foundation', args: ['plan'], options: { checkSecrets: false } },
+        ])
       }),
     )
   })

@@ -1,5 +1,6 @@
 import { expect, it } from '@effect/vitest'
 import * as Effect from 'effect/Effect'
+import * as Option from 'effect/Option'
 
 import { Manifest } from '#/models/manifest.ts'
 import type { ManifestData } from '#/models/manifest.ts'
@@ -204,5 +205,26 @@ it.effect('rejects an excess property', () =>
     const error = yield* resolveManifest({ ...validData, extra: true }).pipe(Effect.flip)
 
     expect(error.issues).toEqual([{ path: 'extra', message: 'Expected no excess property' }])
+  }),
+)
+
+it.effect('resolves a host by name', () =>
+  Effect.gen(function* () {
+    const manifest = yield* resolveManifest()
+    const host = Option.getOrThrow(manifest.resolveHost('intel-nixos'))
+
+    expect(host.name).toBe('intel-nixos')
+    expect(host.accountName).toBe('alice')
+    expect(Option.isNone(manifest.resolveHost('missing'))).toBe(true)
+  }),
+)
+
+it.effect('resolves a user by name', () =>
+  Effect.gen(function* () {
+    const manifest = yield* resolveManifest()
+    const user = Option.getOrThrow(manifest.resolveUser('bob'))
+
+    expect(user.name).toBe('bob')
+    expect(Option.isNone(manifest.resolveUser('missing'))).toBe(true)
   }),
 )

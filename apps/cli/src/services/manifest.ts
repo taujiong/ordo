@@ -33,7 +33,7 @@ export class ManifestInvalid extends Schema.TaggedError<ManifestInvalid, {}>()('
 export type ManifestError = ManifestUnreadable | ManifestInvalid
 
 export interface ManifestApi {
-  readonly hosts: Effect.Effect<ReadonlyArray<string>, WorkspaceNotFound | ManifestError>
+  readonly resolveManifest: Effect.Effect<Manifest, WorkspaceNotFound | ManifestError>
 }
 
 export class ManifestService extends Context.Service<ManifestService, ManifestApi>()(
@@ -51,7 +51,7 @@ export const ManifestLive = Layer.effect(
       path.join(configRoot, 'manifest.json'),
     )
 
-    const readHosts = Effect.gen(function* () {
+    const readManifest = Effect.gen(function* () {
       const file = yield* manifestPath
       const text = yield* fs
         .readFileString(file)
@@ -61,15 +61,14 @@ export const ManifestLive = Layer.effect(
         Effect.mapError((cause) => ManifestInvalid.make({ path: file, reason: cause.message })),
       )
 
-      const manifest = yield* Manifest.fromUnknown(parsed).pipe(
+      return yield* Manifest.fromUnknown(parsed).pipe(
         Effect.mapError((cause) => ManifestInvalid.make({ path: file, reason: cause.message })),
       )
-
-      return manifest.hostNames
     })
 
-    const hosts = yield* Effect.cached(readHosts)
+    // Decode the manifest once; every accessor reuses the same value.
+    const resolveManifest = yield* Effect.cached(readManifest)
 
-    return ManifestService.of({ hosts })
+    return ManifestService.of({ resolveManifest })
   }),
 )

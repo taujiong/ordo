@@ -10,3 +10,16 @@ export const UserSchema = Schema.Struct({
 })
 
 export type UserData = typeof UserSchema.Type
+
+/** A decoded user. Expose additional fields through getters when a consumer needs them. */
+export class User {
+  private readonly nameValue: string
+
+  constructor(name: string) {
+    this.nameValue = name
+  }
+
+  get name(): string {
+    return this.nameValue
+  }
+}

@@ -9,9 +9,9 @@ import * as SchemaIssue from 'effect/SchemaIssue'
 import * as String_ from 'effect/String'
 
 import { HomeSchema } from '#/models/home.ts'
-import { HostSchema } from '#/models/host.ts'
+import { Host, HostSchema } from '#/models/host.ts'
 import { StaticSchema } from '#/models/static.ts'
-import { UserSchema } from '#/models/user.ts'
+import { User, UserSchema } from '#/models/user.ts'
 import { HostNameSchema, UserNameSchema } from '#/utils/common-schemas.ts'
 
 export const ManifestIssueSchema = Schema.Struct({
@@ -159,5 +159,13 @@ export class Manifest {
 
   get hostNames(): ReadonlyArray<string> {
     return Array.sort(Record.keys(this.data.hosts), Order.String)
+  }
+
+  resolveHost(name: string): Option.Option<Host> {
+    return Option.map(Record.get(this.data.hosts, name), (host) => new Host(this, host, name))
+  }
+
+  resolveUser(name: string): Option.Option<User> {
+    return Option.map(Record.get(this.data.users, name), () => new User(name))
   }
 }

@@ -3,6 +3,7 @@ import * as Context from 'effect/Context'
 import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
+import * as Option from 'effect/Option'
 import * as Path from 'effect/Path'
 import * as PlatformError from 'effect/PlatformError'
 import * as Schema from 'effect/Schema'
@@ -102,7 +103,7 @@ const expectSchemaInvalid = (manifest: unknown, description: string) =>
     readText(harness, text)
 
     const service = yield* ManifestService
-    const error = yield* service.hosts.pipe(Effect.flip)
+    const error = yield* service.resolveManifest.pipe(Effect.flip)
 
     expect(error._tag, description).toBe('ManifestInvalid')
     expect(error.message, description).toContain(MANIFEST_PATH)
@@ -115,9 +116,9 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       yield* readManifest(harness)
 
       const service = yield* ManifestService
-      const hosts = yield* service.hosts
+      const manifest = yield* service.resolveManifest
 
-      expect(hosts).toEqual(['intel-nixos', 'm1-mac'])
+      expect(manifest.hostNames).toEqual(['intel-nixos', 'm1-mac'])
       expect(harness.readPaths).toEqual([MANIFEST_PATH])
     }),
   )
@@ -128,12 +129,29 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       yield* readManifest(harness)
 
       const service = yield* ManifestService
-      const first = yield* service.hosts
-      const second = yield* service.hosts
+      const first = yield* service.resolveManifest
+      const second = yield* service.resolveManifest
+      const host = first.resolveHost('intel-nixos')
 
-      expect(first).toEqual(['intel-nixos', 'm1-mac'])
+      expect(first.hostNames).toEqual(['intel-nixos', 'm1-mac'])
       expect(second).toBe(first)
+      expect(Option.map(host, (found) => found.name)).toEqual(Option.some('intel-nixos'))
       expect(harness.readPaths).toEqual([MANIFEST_PATH])
+    }),
+  )
+
+  it.effect('resolves a host and reports an unknown host as empty', () =>
+    Effect.gen(function* () {
+      const harness = yield* Harness
+      yield* readManifest(harness)
+
+      const service = yield* ManifestService
+      const manifest = yield* service.resolveManifest
+      const found = manifest.resolveHost('m1-mac')
+      const missing = manifest.resolveHost('missing')
+
+      expect(Option.getOrThrow(found).isDarwin).toBe(true)
+      expect(Option.isNone(missing)).toBe(true)
     }),
   )
 
@@ -143,9 +161,9 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       yield* readManifest(harness, { ...validManifest, hosts: {} })
 
       const service = yield* ManifestService
-      const hosts = yield* service.hosts
+      const manifest = yield* service.resolveManifest
 
-      expect(hosts).toEqual([])
+      expect(manifest.hostNames).toEqual([])
     }),
   )
 
@@ -155,7 +173,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       readText(harness, 'not json')
 
       const service = yield* ManifestService
-      const error = yield* service.hosts.pipe(Effect.flip)
+      const error = yield* service.resolveManifest.pipe(Effect.flip)
 
       expectManifestInvalid(error)
       expect(error.message).toContain(MANIFEST_PATH)
@@ -168,7 +186,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       yield* readManifest(harness, { ...validManifest, home: { timeZone: 'Mars/Olympus' } })
 
       const service = yield* ManifestService
-      const error = yield* service.hosts.pipe(Effect.flip)
+      const error = yield* service.resolveManifest.pipe(Effect.flip)
 
       expect(expectManifestInvalid(error).message).toContain('home.timeZone')
       expect(error.message).toContain('expected an IANA time zone')
@@ -195,7 +213,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       readUnreadable(harness)
 
       const service = yield* ManifestService
-      const error = yield* service.hosts.pipe(Effect.flip)
+      const error = yield* service.resolveManifest.pipe(Effect.flip)
 
       expect(error._tag).toBe('ManifestUnreadable')
       expect(error.message).toContain('Failed to read the manifest')

@@ -1,17 +1,19 @@
 import { expect } from '@effect/vitest'
-import * as Array from 'effect/Array'
+import type * as Cause from 'effect/Cause'
 import * as CliError from 'effect/cli/CliError'
 import * as CliOutput from 'effect/cli/CliOutput'
 import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
-import * as Order from 'effect/Order'
+import * as Option from 'effect/Option'
 import * as Path from 'effect/Path'
 import type * as ChildProcess from 'effect/process/ChildProcess'
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
+import * as Queue from 'effect/Queue'
 import * as Stdio from 'effect/Stdio'
 import * as Terminal from 'effect/Terminal'
 
+import { Manifest } from '#/models/manifest.ts'
 import type { ManifestData } from '#/models/manifest.ts'
 import { CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
@@ -74,10 +76,61 @@ export const makeRunner = (execute: CommandRunnerApi['execute']) =>
 export const makeRunnerRun = (run: CommandRunnerApi['run']) =>
   CommandRunner.of({ execute: () => Effect.die('unused'), run })
 
-export const makeManifest = (hosts: ReadonlyArray<string>) =>
-  ManifestService.of({ hosts: Effect.succeed(Array.sort(hosts, Order.String)) })
+export const makeManifest = (data: ManifestData = validManifest) =>
+  ManifestService.of({
+    resolveManifest: Manifest.fromUnknown(data).pipe(Effect.orDie),
+  })
 
-export const makeSecret = (decrypt: SecretApi['decrypt']) => Secret.of({ decrypt })
+// Test helpers are called positionally; a pipeable form adds no value.
+// oxlint-disable-next-line effecttsgo/missing-pipeable-signature
+export const makeSecret = (
+  decrypt: SecretApi['decrypt'],
+  set: SecretApi['set'] = () => Effect.die('Secret.set must not run'),
+) => Secret.of({ decrypt, set })
+
+const enterInput: Terminal.UserInput = {
+  input: Option.none(),
+  key: { name: 'enter', ctrl: false, meta: false, shift: false },
+}
+
+const characterInput = (character: string): Terminal.UserInput => ({
+  input: Option.some(character),
+  key: { name: character, ctrl: false, meta: false, shift: false },
+})
+
+/**
+ * A terminal that feeds each line to prompts, including its trailing Enter.
+ * Set `endQueue` to simulate a quit after the supplied input is consumed.
+ */
+// Test helpers are called positionally; a pipeable form adds no value.
+// oxlint-disable-next-line effecttsgo/missing-pipeable-signature
+export const scriptedTerminal = (
+  lines: ReadonlyArray<string>,
+  options: { readonly endQueue?: boolean } = {},
+) =>
+  Effect.gen(function* () {
+    const queue = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>()
+
+    for (const line of lines) {
+      for (const character of line) {
+        yield* Queue.offer(queue, characterInput(character))
+      }
+      yield* Queue.offer(queue, enterInput)
+    }
+
+    if (options.endQueue === true) {
+      yield* Queue.end(queue)
+    }
+
+    return Terminal.make({
+      columns: Effect.succeed(80),
+      rows: Effect.succeed(24),
+      size: Effect.die('unused'),
+      readInput: Effect.succeed(queue),
+      readLine: Effect.die('unused'),
+      display: () => Effect.void,
+    })
+  })
 
 /** The home-manager `custom.*` options used by host fixtures. */
 export const homeConfig = () => ({

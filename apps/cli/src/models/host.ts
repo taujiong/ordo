@@ -12,9 +12,11 @@ import { AccountNameSchema, EmailSchema, UserNameSchema } from '#/utils/common-s
 const DARWIN_SYSTEMS = ['aarch64-darwin'] as const
 const LINUX_SYSTEMS = ['aarch64-linux', 'x86_64-linux'] as const
 
-export const SUPPORTED_SYSTEMS = [...DARWIN_SYSTEMS, ...LINUX_SYSTEMS] as const
+const SUPPORTED_SYSTEMS = [...DARWIN_SYSTEMS, ...LINUX_SYSTEMS] as const
 
-export type SupportedSystem = (typeof SUPPORTED_SYSTEMS)[number]
+const LinuxSystemsSchema = Schema.Literals(LINUX_SYSTEMS)
+const DarwinSystemsSchema = Schema.Literals(DARWIN_SYSTEMS)
+const SupportedSystemsSchema = Schema.Literals(SUPPORTED_SYSTEMS)
 
 /** The host's user selection stored in `config/manifest.json`. */
 export const HostUserSpecSchema = Schema.Struct({
@@ -27,25 +29,22 @@ export const HostUserSpecSchema = Schema.Struct({
 export type HostUserSpec = typeof HostUserSpecSchema.Type
 
 const LinuxHostSchema = Schema.Struct({
-  system: Schema.Literals(LINUX_SYSTEMS),
+  system: LinuxSystemsSchema,
   nixSystemConfigurations: NixOSSchema,
   user: HostUserSpecSchema,
 })
 
 const DarwinHostSchema = Schema.Struct({
-  system: Schema.Literals(DARWIN_SYSTEMS),
+  system: DarwinSystemsSchema,
   nixSystemConfigurations: DarwinSchema,
   user: HostUserSpecSchema,
 })
 
 /** The platform-independent host fields, used when `system` is unsupported. */
 const HostBaseSchema = Schema.Struct({
-  system: Schema.Literals(SUPPORTED_SYSTEMS),
+  system: SupportedSystemsSchema,
   user: HostUserSpecSchema,
 })
-
-const isSystem = <T extends string>(systems: readonly T[], value: unknown): value is T =>
-  typeof value === 'string' && (systems as ReadonlyArray<string>).includes(value)
 
 const HostUnionSchema = Schema.Union([LinuxHostSchema, DarwinHostSchema])
 
@@ -63,14 +62,14 @@ const decodeHost = (input: unknown): Effect.Effect<HostData, SchemaIssue.Issue> 
       : undefined
   const options = { errors: 'all', onExcessProperty: 'error' } as const
 
-  if (isSystem(LINUX_SYSTEMS, system)) {
+  if (Schema.is(LinuxSystemsSchema)(system)) {
     return Schema.decodeUnknownEffect(
       LinuxHostSchema,
       options,
     )(input).pipe(Effect.mapError((error) => error.issue))
   }
 
-  if (isSystem(DARWIN_SYSTEMS, system)) {
+  if (Schema.is(DarwinSystemsSchema)(system)) {
     return Schema.decodeUnknownEffect(
       DarwinHostSchema,
       options,
@@ -118,7 +117,7 @@ export class Host {
   }
 
   get isDarwin(): boolean {
-    return isSystem(DARWIN_SYSTEMS, this.data.system)
+    return Schema.is(DarwinSystemsSchema)(this.data.system)
   }
 
   /** The flake output that holds this host's system configuration. */

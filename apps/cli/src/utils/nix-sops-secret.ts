@@ -31,6 +31,9 @@ export type SecretRequirementError =
   | SecretRequirementPathError
   | WorkspaceNotFound
 
+/** The services sops-key discovery needs from its callers. */
+export type SecretDiscoveryRequirements = Workspace | CommandRunner
+
 /** The `nix eval` expression: one entry per sops secret with its effective key and file. */
 const nixSopsSecretsExpression =
   's: map (name: let v = s.${name}; in { key = if v.key == null then name else v.key; file = toString v.sopsFile; }) (builtins.attrNames s)'
@@ -47,7 +50,7 @@ const readRequirements = (
 ): Effect.Effect<
   ReadonlyArray<SecretRequirement>,
   SecretRequirementError,
-  Workspace | CommandRunner
+  SecretDiscoveryRequirements
 > =>
   Effect.gen(function* () {
     const workspace = yield* Workspace
@@ -108,7 +111,7 @@ export const hostSecretRequirements = (
 ): Effect.Effect<
   ReadonlyArray<SecretRequirement>,
   SecretRequirementError,
-  Workspace | CommandRunner
+  SecretDiscoveryRequirements
 > => readRequirements(`.#${host.nixSystemConfigurationAttr}.${host.name}.config.sops.secrets`)
 
 /** Lists the sops keys the host user's home-manager configuration requires. */
@@ -117,7 +120,7 @@ export const userSecretRequirements = (
 ): Effect.Effect<
   ReadonlyArray<SecretRequirement>,
   SecretRequirementError,
-  Workspace | CommandRunner
+  SecretDiscoveryRequirements
 > =>
   readRequirements(
     `.#${host.nixSystemConfigurationAttr}.${host.name}.config.home-manager.users.${host.accountName}.sops.secrets`,

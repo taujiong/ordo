@@ -50,9 +50,9 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
         runnerCalls.push({ command, args, options })
       }),
     )
-    const tofu = makeTofu((stage, args, options) =>
+    const tofu = makeTofu((stage, args) =>
       Effect.sync(() => {
-        tofuCalls.push({ stage, args, options })
+        tofuCalls.push({ stage, args })
       }),
     )
 
@@ -77,12 +77,10 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
           {
             stage: 'foundation',
             args: ['init', '-input=false', '-backend=false'],
-            options: { injectSecrets: false },
           },
           {
             stage: 'platform',
             args: ['init', '-input=false', '-backend=false'],
-            options: { injectSecrets: false },
           },
         ])
 
@@ -101,9 +99,9 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
         runnerCalls.push({ command, args, options })
       }),
     )
-    const tofu = makeTofu((stage, args, options) =>
+    const tofu = makeTofu((stage, args) =>
       Effect.sync(() => {
-        tofuCalls.push({ stage, args, options })
+        tofuCalls.push({ stage, args })
       }),
     )
 
@@ -120,12 +118,10 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
           {
             stage: 'foundation',
             args: ['init', '-input=false'],
-            options: { injectSecrets: true },
           },
           {
             stage: 'platform',
             args: ['init', '-input=false'],
-            options: { injectSecrets: true },
           },
         ])
       }),

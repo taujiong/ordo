@@ -27,34 +27,55 @@ export interface SecretEnsureEntry {
   readonly context: SecretContext
 }
 
+/** The services the shared ensure algorithm needs from its callers. */
+export type SecretEnsureRequirements =
+  | Secret
+  | Workspace
+  | CommandRunner
+  | FileSystem.FileSystem
+  | Path.Path
+  | Terminal.Terminal
+  | Stdio.Stdio
+
 const MissingSecretItemSchema = Schema.Struct({
   file: Schema.String,
   key: Schema.String,
   description: Schema.optional(Schema.String),
 })
 
-export type MissingSecretItem = typeof MissingSecretItemSchema.Type
+type MissingSecretItem = typeof MissingSecretItemSchema.Type
 
-export type MissingSecretsReason = 'unregistered' | 'non-interactive' | 'verification'
+const missingSecretsReasons = ['unregistered', 'non-interactive', 'verification'] as const
+
+type MissingSecretsReason = (typeof missingSecretsReasons)[number]
+
+const missingSecretsText: Record<
+  MissingSecretsReason,
+  { readonly header: string; readonly hint: string }
+> = {
+  unregistered: {
+    header: 'Missing secret definitions for required sops keys:',
+    hint: 'Add a definition in apps/cli/src/blueprints/secret.ts.',
+  },
+  'non-interactive': {
+    header: 'Missing required sops secrets in a non-interactive session:',
+    hint: 'Run interactively to generate them, or write them with sops.',
+  },
+  verification: {
+    header: 'Required sops secrets are still missing after writing:',
+    hint: 'Check the sops configuration and write the values again.',
+  },
+}
 
 export class MissingSecretsError extends Schema.TaggedError<MissingSecretsError, {}>()(
   'MissingSecretsError',
   {
-    reason: Schema.Literals(['unregistered', 'non-interactive', 'verification']),
+    reason: Schema.Literals(missingSecretsReasons),
     items: Schema.NonEmptyArray(MissingSecretItemSchema),
   },
 ) {
   override get message() {
-    const header = (() => {
-      switch (this.reason) {
-        case 'unregistered':
-          return 'Missing secret definitions for required sops keys:'
-        case 'non-interactive':
-          return 'Missing required sops secrets in a non-interactive session:'
-        case 'verification':
-          return 'Required sops secrets are still missing after writing:'
-      }
-    })()
+    const { header, hint } = missingSecretsText[this.reason]
 
     const lines = Array.join(
       Array.map(
@@ -64,17 +85,6 @@ export class MissingSecretsError extends Schema.TaggedError<MissingSecretsError,
       ),
       '\n',
     )
-
-    const hint = (() => {
-      switch (this.reason) {
-        case 'unregistered':
-          return 'Add a definition in apps/cli/src/blueprints/secret.ts.'
-        case 'non-interactive':
-          return 'Run interactively to generate them, or write them with sops.'
-        case 'verification':
-          return 'Check the sops configuration and write the values again.'
-      }
-    })()
 
     return `${header}\n${lines}\n${hint}`
   }
@@ -92,8 +102,9 @@ const nonEmpty = <A>(items: ReadonlyArray<A>): readonly [A, ...Array<A>] => [
   ...Array.drop(1)(items),
 ]
 
+// Nix-discovered host keys are arbitrary strings, so widen the literal-keyed registry.
 const definitionFor = (key: string): Option.Option<SecretDefinition> =>
-  Record.get(secretDefinitions, key)
+  Record.get(secretDefinitions as Readonly<Record<string, SecretDefinition>>, key)
 
 const toItem = (entry: SecretEnsureEntry): MissingSecretItem => {
   const description = Option.map(
@@ -113,23 +124,22 @@ const missingError = (
 ): MissingSecretsError =>
   MissingSecretsError.make({ reason, items: nonEmpty(Array.map(entries, toItem)) })
 
+const missingEntries = (
+  values: Readonly<Record<string, string>>,
+  entries: ReadonlyArray<SecretEnsureEntry>,
+): ReadonlyArray<SecretEnsureEntry> =>
+  Array.filter(entries, (entry) => {
+    const value = values[entry.requirement.key]
+    return value === undefined || value === ''
+  })
+
 /**
  * Ensures every required sops key has a non-empty value, generating and
  * writing the missing ones in one pass when the session is interactive.
  */
 export const ensureSecrets = (
   entries: ReadonlyArray<SecretEnsureEntry>,
-): Effect.Effect<
-  void,
-  SecretEnsureError,
-  | Secret
-  | Workspace
-  | CommandRunner
-  | FileSystem.FileSystem
-  | Path.Path
-  | Terminal.Terminal
-  | Stdio.Stdio
-> =>
+): Effect.Effect<void, SecretEnsureError, SecretEnsureRequirements> =>
   Effect.gen(function* () {
     const secret = yield* Secret
     const workspace = yield* Workspace
@@ -144,28 +154,21 @@ export const ensureSecrets = (
         left.requirement.key === right.requirement.key,
     )
     const grouped = Array.groupBy(unique, (entry) => entry.requirement.file)
-    const files = Array.sort(Record.keys(grouped), Order.String)
+    const groups = Array.sortWith(Record.toEntries(grouped), ([file]) => file, Order.String)
 
     const missing: Array<SecretEnsureEntry> = []
 
-    for (const file of files) {
-      const group = Option.getOrThrow(Record.get(grouped, file))
+    for (const [file, group] of groups) {
       const absolute = yield* resolveSecretFilePath(file, root, path)
       const exists = yield* fs.exists(absolute).pipe(Effect.orDie)
 
       if (!exists) {
-        missing.push(...Array.fromIterable(group))
+        missing.push(...group)
         continue
       }
 
       const values = yield* secret.decrypt({ id: file })
-
-      for (const entry of group) {
-        const value = values[entry.requirement.key]
-        if (value === undefined || value === '') {
-          missing.push(entry)
-        }
-      }
+      missing.push(...missingEntries(values, group))
     }
 
     if (missing.length === 0) {
@@ -192,13 +195,13 @@ export const ensureSecrets = (
 
     for (const entry of missing) {
       const definition = Option.getOrThrow(definitionFor(entry.requirement.key))
-      const value = yield* definition.generator(entry.context)
+      const value = yield* definition.generator(entry.requirement.key, entry.context)
       const values = valuesByFile.get(entry.requirement.file) ?? {}
       values[entry.requirement.key] = value
       valuesByFile.set(entry.requirement.file, values)
     }
 
-    for (const file of files) {
+    for (const [file] of groups) {
       const values = valuesByFile.get(file)
 
       if (values !== undefined) {
@@ -210,20 +213,13 @@ export const ensureSecrets = (
 
     // Files that were already complete need no verification: the detection
     // pass already proved their values non-empty.
-    for (const file of files) {
+    for (const [file, group] of groups) {
       if (!valuesByFile.has(file)) {
         continue
       }
 
-      const group = Option.getOrThrow(Record.get(grouped, file))
       const values = yield* secret.decrypt({ id: file })
-
-      for (const entry of group) {
-        const value = values[entry.requirement.key]
-        if (value === undefined || value === '') {
-          remaining.push(entry)
-        }
-      }
+      remaining.push(...missingEntries(values, group))
     }
 
     if (remaining.length > 0) {
@@ -237,20 +233,12 @@ export const ensureSecrets = (
 export const ensureHostSecrets = (
   host: Host,
   user: User,
-): Effect.Effect<
-  void,
-  SecretEnsureError,
-  | Secret
-  | Workspace
-  | CommandRunner
-  | FileSystem.FileSystem
-  | Path.Path
-  | Terminal.Terminal
-  | Stdio.Stdio
-> =>
+): Effect.Effect<void, SecretEnsureError, SecretEnsureRequirements> =>
   Effect.gen(function* () {
-    const hostRequirements = yield* hostSecretRequirements(host)
-    const userRequirements = yield* userSecretRequirements(host)
+    const [hostRequirements, userRequirements] = yield* Effect.all(
+      [hostSecretRequirements(host), userSecretRequirements(host)],
+      { concurrency: 'unbounded' },
+    )
 
     const entries: ReadonlyArray<SecretEnsureEntry> = [
       ...Array.map(hostRequirements, (requirement) => ({

@@ -21,7 +21,7 @@ import { ManifestService } from '#/services/manifest.ts'
 import { Secret } from '#/services/secret.ts'
 import type { SecretApi } from '#/services/secret.ts'
 import { Tofu } from '#/services/tofu.ts'
-import type { TofuApi, TofuInvokeOptions, TofuStage } from '#/services/tofu.ts'
+import type { TofuApi, TofuStage } from '#/services/tofu.ts'
 import { Workspace } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
 
@@ -61,7 +61,6 @@ export interface RunnerCall {
 export interface TofuCall {
   readonly stage: TofuStage
   readonly args: ReadonlyArray<string>
-  readonly options?: TofuInvokeOptions | undefined
 }
 
 export const makeWorkspace = (root: WorkspaceApi['root']): WorkspaceApi =>

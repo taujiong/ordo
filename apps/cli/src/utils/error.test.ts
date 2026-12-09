@@ -1,14 +1,10 @@
 import { describe, expect, it } from '@effect/vitest'
-import * as CliError from 'effect/cli/CliError'
 
-import { toCliError } from '#/utils/error.ts'
+import { makeUserError, toCliError } from '#/utils/error.ts'
 
 describe('toCliError', () => {
   it('returns an existing CliError unchanged', () => {
-    const error = CliError.UserError.make({
-      cause: new Error('boom'),
-      userMessage: 'boom',
-    })
+    const error = makeUserError('boom')
 
     expect(toCliError(error)).toBe(error)
   })

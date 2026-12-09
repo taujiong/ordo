@@ -1,13 +1,10 @@
 import * as Array from 'effect/Array'
 import * as Context from 'effect/Context'
 import * as Effect from 'effect/Effect'
-import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Option from 'effect/Option'
 import * as Path from 'effect/Path'
-import * as Stdio from 'effect/Stdio'
 import * as String from 'effect/String'
-import * as Terminal from 'effect/Terminal'
 
 import { tofuSecretKeys } from '#/blueprints/secret.ts'
 import type { TofuStage } from '#/blueprints/secret.ts'
@@ -18,22 +15,27 @@ import type { SecretError } from '#/services/secret.ts'
 import { Workspace } from '#/services/workspace.ts'
 import type { WorkspaceNotFound } from '#/services/workspace.ts'
 import { ensureSecrets } from '#/utils/secret-ensure.ts'
-import type { SecretEnsureError } from '#/utils/secret-ensure.ts'
+import type { SecretEnsureError, SecretEnsureRequirements } from '#/utils/secret-ensure.ts'
 
 export { TOFU_STAGES, type TofuStage } from '#/blueprints/secret.ts'
 
-/** Logical id of the secret file injected into the matching OpenTofu stage. */
-const stageSecretsId = (stage: TofuStage) => `tofu/${stage}`
+/** Workspace-relative sops file for a stage; also the id passed to `Secret`. */
+const stageSecretsId = (stage: TofuStage) => `tofu/${stage}.yaml`
 
 /** Commands that never read credentials from the environment. */
-const credentialFreeCommands = ['validate', 'fmt', 'version'] as const
+const credentialFreeCommands = new Set(['validate', 'fmt', 'version'])
+
+/** An `init` that skips the remote backend never reads backend credentials. */
+const disablesBackend = (args: ReadonlyArray<string>): boolean =>
+  Array.some(args, (arg) => arg === '-backend=false')
 
 const needsCredentials = (args: ReadonlyArray<string>): boolean => {
   const command = Option.getOrUndefined(Array.head(args))
   return (
     command !== undefined &&
     !String.startsWith('-')(command) &&
-    !credentialFreeCommands.includes(command as (typeof credentialFreeCommands)[number])
+    !credentialFreeCommands.has(command) &&
+    !(command === 'init' && disablesBackend(args))
   )
 }
 
@@ -44,16 +46,10 @@ export type TofuError =
   | SecretError
   | SecretEnsureError
 
-export interface TofuInvokeOptions {
-  readonly injectSecrets?: boolean
-  readonly checkSecrets?: boolean
-}
-
 export interface TofuApi {
   readonly invokeTofu: (
     stage: TofuStage,
     args: ReadonlyArray<string>,
-    options?: TofuInvokeOptions,
   ) => Effect.Effect<void, TofuError>
 }
 
@@ -65,39 +61,24 @@ export const TofuLive = Layer.effect(
     const workspace = yield* Workspace
     const runner = yield* CommandRunner
     const secret = yield* Secret
-    const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const terminal = yield* Terminal.Terminal
-    const stdio = yield* Stdio.Stdio
+    const context = yield* Effect.context<SecretEnsureRequirements>()
 
-    const invokeTofu = (
-      stage: TofuStage,
-      args: ReadonlyArray<string>,
-      options?: TofuInvokeOptions,
-    ) =>
+    const invokeTofu = (stage: TofuStage, args: ReadonlyArray<string>) =>
       Effect.gen(function* () {
-        const injectSecrets = options?.injectSecrets ?? true
-        const checkSecrets = options?.checkSecrets ?? true
+        const useSecrets = needsCredentials(args)
 
-        if (injectSecrets && checkSecrets && needsCredentials(args)) {
+        if (useSecrets) {
           const entries = Array.map(tofuSecretKeys[stage], (key) => ({
-            requirement: { file: `tofu/${stage}.yaml`, key },
+            requirement: { file: stageSecretsId(stage), key },
             context: { kind: 'tofu' as const, stage },
           }))
 
-          yield* ensureSecrets(entries).pipe(
-            Effect.provideService(Secret, secret),
-            Effect.provideService(Workspace, workspace),
-            Effect.provideService(CommandRunner, runner),
-            Effect.provideService(FileSystem.FileSystem, fs),
-            Effect.provideService(Path.Path, path),
-            Effect.provideService(Terminal.Terminal, terminal),
-            Effect.provideService(Stdio.Stdio, stdio),
-          )
+          yield* ensureSecrets(entries).pipe(Effect.provide(context))
         }
 
         const root = yield* workspace.root
-        const secrets = injectSecrets
+        const secrets = useSecrets
           ? yield* secret.decrypt({ id: stageSecretsId(stage) })
           : undefined
 

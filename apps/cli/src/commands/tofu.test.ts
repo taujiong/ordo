@@ -22,9 +22,9 @@ it.layer(CliTestLayer, { buildPerTest: true })('tofu command', (it) => {
   for (const stage of TOFU_STAGES) {
     it.effect(`invokes tofu for the ${stage} stage`, () => {
       const calls: TofuCall[] = []
-      const tofu = makeTofu((invokedStage, args, options) =>
+      const tofu = makeTofu((invokedStage, args) =>
         Effect.sync(() => {
-          calls.push({ stage: invokedStage, args, options })
+          calls.push({ stage: invokedStage, args })
         }),
       )
 
@@ -32,7 +32,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('tofu command', (it) => {
         Effect.gen(function* () {
           yield* runTofuCli([stage, 'plan'])
 
-          expect(calls).toEqual([{ stage, args: ['plan'], options: { checkSecrets: true } }])
+          expect(calls).toEqual([{ stage, args: ['plan'] }])
         }),
       )
     })
@@ -40,9 +40,9 @@ it.layer(CliTestLayer, { buildPerTest: true })('tofu command', (it) => {
 
   it.effect('forwards flags after -- to tofu', () => {
     const calls: TofuCall[] = []
-    const tofu = makeTofu((stage, args, options) =>
+    const tofu = makeTofu((stage, args) =>
       Effect.sync(() => {
-        calls.push({ stage, args, options })
+        calls.push({ stage, args })
       }),
     )
 
@@ -55,21 +55,19 @@ it.layer(CliTestLayer, { buildPerTest: true })('tofu command', (it) => {
     )
   })
 
-  it.effect('passes --skip-secret-check through to the service', () => {
+  it.effect('parses the credential-free init example', () => {
     const calls: TofuCall[] = []
-    const tofu = makeTofu((stage, args, options) =>
+    const tofu = makeTofu((stage, args) =>
       Effect.sync(() => {
-        calls.push({ stage, args, options })
+        calls.push({ stage, args })
       }),
     )
 
     return withTofu(tofu)(
       Effect.gen(function* () {
-        yield* runTofuCli(['foundation', 'plan', '--skip-secret-check'])
+        yield* runTofuCli(['foundation', 'init', '--', '-backend=false'])
 
-        expect(calls).toEqual([
-          { stage: 'foundation', args: ['plan'], options: { checkSecrets: false } },
-        ])
+        expect(calls).toEqual([{ stage: 'foundation', args: ['init', '-backend=false'] }])
       }),
     )
   })

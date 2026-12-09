@@ -10,7 +10,7 @@ import * as Terminal from 'effect/Terminal'
 import * as TestConsole from 'effect/testing/TestConsole'
 
 import { secretDefinitions, tofuSecretKeys } from '#/blueprints/secret.ts'
-import type { SecretContext, SecretDefinition } from '#/blueprints/secret.ts'
+import type { SecretContext, SecretDefinition, SecretKey } from '#/blueprints/secret.ts'
 import { Manifest } from '#/models/manifest.ts'
 import { CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
@@ -36,13 +36,13 @@ const unavailableTerminal = Terminal.make({
 })
 
 const runGenerator = (
-  definition: SecretDefinition,
+  key: SecretKey,
   context: SecretContext,
   terminal: Terminal.Terminal = unavailableTerminal,
   runner: CommandRunnerApi = makeRunnerRun(() => Effect.die('unused')),
 ) =>
-  definition
-    .generator(context)
+  definitionFor(key)
+    .generator(key, context)
     .pipe(
       Effect.provide(
         Layer.mergeAll(FileSystem.layerNoop({}), Path.layer, Layer.succeed(CommandRunner, runner)),
@@ -50,7 +50,7 @@ const runGenerator = (
       Effect.provideService(Terminal.Terminal, terminal),
     )
 
-const definitionFor = (key: string): SecretDefinition =>
+const definitionFor = (key: SecretKey): SecretDefinition =>
   Option.getOrThrow(Record.get(secretDefinitions, key))
 
 it('gives every definition a non-empty description', () => {
@@ -71,11 +71,7 @@ it.effect('prompts for the restic password and confirms it', () =>
   Effect.gen(function* () {
     const { host } = yield* loadFixtures()
     const terminal = yield* scriptedTerminal(['restic-password', 'restic-password'])
-    const value = yield* runGenerator(
-      definitionFor('restic_password'),
-      { kind: 'host', host },
-      terminal,
-    )
+    const value = yield* runGenerator('restic_password', { kind: 'host', host }, terminal)
 
     expect(value).toBe('restic-password')
     const logs = yield* TestConsole.logLines
@@ -92,11 +88,7 @@ it.effect('re-prompts when the restic password confirmation does not match', () 
       'final-password',
       'final-password',
     ])
-    const value = yield* runGenerator(
-      definitionFor('restic_password'),
-      { kind: 'host', host },
-      terminal,
-    )
+    const value = yield* runGenerator('restic_password', { kind: 'host', host }, terminal)
 
     expect(value).toBe('final-password')
     const logs = yield* TestConsole.logLines
@@ -133,7 +125,7 @@ it.effect('hashes a confirmed Vaultwarden password with the official preset', ()
       }),
     )
     const value = yield* runGenerator(
-      definitionFor('vaultwarden_admin_token'),
+      'vaultwarden_admin_token',
       { kind: 'host', host },
       terminal,
       runner,
@@ -175,7 +167,7 @@ it.effect('fails when argon2 exits non-zero', () =>
     const terminal = yield* scriptedTerminal(['valid-password', 'valid-password'])
     const runner = makeRunnerRun(() => Effect.succeed({ exitCode: 1, stdout: '', stderr: 'boom' }))
     const error = yield* runGenerator(
-      definitionFor('vaultwarden_admin_token'),
+      'vaultwarden_admin_token',
       { kind: 'host', host },
       terminal,
       runner,
@@ -195,7 +187,7 @@ it.effect('rejects output that is not a Vaultwarden PHC string', () =>
       Effect.succeed({ exitCode: 0, stdout: 'not-a-hash\n', stderr: '' }),
     )
     const error = yield* runGenerator(
-      definitionFor('vaultwarden_admin_token'),
+      'vaultwarden_admin_token',
       { kind: 'host', host },
       terminal,
       runner,
@@ -211,7 +203,7 @@ it.effect('prompts until a non-empty user secret is entered', () =>
     const { user } = yield* loadFixtures()
     const terminal = yield* scriptedTerminal(['', 'user-secret'])
     const value = yield* runGenerator(
-      definitionFor('github_authentication_only_token'),
+      'github_authentication_only_token',
       { kind: 'user', user },
       terminal,
     )
@@ -224,11 +216,7 @@ it.effect('prompts for a visible value when the key is not sensitive', () =>
   Effect.gen(function* () {
     const { host } = yield* loadFixtures()
     const terminal = yield* scriptedTerminal(['access-key-id'])
-    const value = yield* runGenerator(
-      definitionFor('AWS_ACCESS_KEY_ID'),
-      { kind: 'host', host },
-      terminal,
-    )
+    const value = yield* runGenerator('AWS_ACCESS_KEY_ID', { kind: 'host', host }, terminal)
 
     expect(value).toBe('access-key-id')
   }),

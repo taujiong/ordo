@@ -9,8 +9,6 @@ export const UserSchema = Schema.Struct({
   authorizedUsers: Schema.Array(UserNameSchema),
 })
 
-export type UserData = typeof UserSchema.Type
-
 /** A decoded user. Expose additional fields through getters when a consumer needs them. */
 export class User {
   private readonly nameValue: string

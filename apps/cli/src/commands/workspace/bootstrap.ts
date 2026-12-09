@@ -38,19 +38,23 @@ export const bootstrapCommand = Command.make(
         role === 'author' ? ['init', '-input=false'] : ['init', '-input=false', '-backend=false']
 
       for (const stage of TOFU_STAGES) {
-        yield* tofu.invokeTofu(stage, initArgs, { injectSecrets: role === 'author' })
+        yield* tofu.invokeTofu(stage, initArgs)
       }
     }).pipe(Effect.mapError(toCliError)),
 ).pipe(
   Command.withDescription('Initialize the workspace for development'),
-  Command.withExamples(({ commandPath }) => [
-    {
-      command: Array.join(commandPath, ' '),
-      description: 'Initialize as a guest and skip the remote backend',
-    },
-    {
-      command: `${Array.join(commandPath, ' ')} --role author`,
-      description: 'Initialize as the author and configure the remote backend',
-    },
-  ]),
+  Command.withExamples(({ commandPath }) => {
+    const command = Array.join(commandPath, ' ')
+
+    return [
+      {
+        command,
+        description: 'Initialize as a guest and skip the remote backend',
+      },
+      {
+        command: `${command} --role author`,
+        description: 'Initialize as the author and configure the remote backend',
+      },
+    ]
+  }),
 )

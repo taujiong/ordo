@@ -33,7 +33,7 @@ export type SecretGeneration = Effect.Effect<
 
 export interface SecretDefinition {
   readonly description: string
-  readonly generator: (context: SecretContext) => SecretGeneration
+  readonly generator: (key: string, context: SecretContext) => SecretGeneration
 }
 
 const targetLabel = (context: SecretContext): string => {
@@ -90,9 +90,9 @@ const promptConfirmedSecret = (
 const promptMessage = (key: string, description: string, context: SecretContext): string =>
   `${description} (${key}) for ${targetLabel(context)}`
 
-const prompted = (key: string, description: string, visible = false): SecretDefinition => ({
+const prompted = (description: string, visible = false): SecretDefinition => ({
   description,
-  generator: (context) => {
+  generator: (key, context) => {
     const message = promptMessage(key, description, context)
     return visible ? promptText(message) : promptSecret(message)
   },
@@ -107,13 +107,9 @@ const vaultwardenPhcPattern = /^\$argon2id\$v=19\$m=65540,t=3,p=4\$[A-Za-z0-9+/]
  */
 const vaultwardenAdminToken: SecretDefinition = {
   description: 'Vaultwarden admin token (Argon2id PHC hash)',
-  generator: (context) =>
+  generator: (key, context) =>
     Effect.gen(function* () {
-      const message = promptMessage(
-        'vaultwarden_admin_token',
-        'Vaultwarden admin password',
-        context,
-      )
+      const message = promptMessage(key, 'Vaultwarden admin password', context)
       const password = yield* promptConfirmedSecret(message, validateVaultwardenPassword)
       const salt = randomBytes(32).toString('base64')
       const argon2Args = [salt, '-e', '-id', '-k', '65540', '-t', '3', '-p', '4', '-l', '32']
@@ -121,7 +117,7 @@ const vaultwardenAdminToken: SecretDefinition = {
       const command = CommandLine.display(['nix', ...args])
       const runner = yield* CommandRunner
       const result = yield* runner.run('nix', args, {
-        stdin: Stream.make(textEncoder.encode(password)),
+        stdin: Stream.encodeText(Stream.make(password)),
       })
 
       if (result.exitCode !== 0) {
@@ -149,39 +145,30 @@ const vaultwardenAdminToken: SecretDefinition = {
  * How each supported sops key is produced. A new sops key needs an entry here
  * before `ordo host deploy` or `ordo tofu` can generate it.
  */
-export const secretDefinitions: Readonly<Record<string, SecretDefinition>> = {
+export const secretDefinitions = {
   restic_password: {
     description: 'Restic repository password',
-    generator: (context) =>
-      promptConfirmedSecret(
-        promptMessage('restic_password', 'Restic repository password', context),
-      ),
+    generator: (key, context) =>
+      promptConfirmedSecret(promptMessage(key, 'Restic repository password', context)),
   },
   vaultwarden_admin_token: vaultwardenAdminToken,
-  smtp_password: prompted('smtp_password', 'SMTP password'),
-  tailscale_auth_key: prompted('tailscale_auth_key', 'Tailscale auth key'),
-  cloudflare_api_token: prompted('cloudflare_api_token', 'Cloudflare API token'),
-  github_authentication_only_token: prompted(
-    'github_authentication_only_token',
-    'GitHub authentication-only token',
-  ),
-  AWS_ACCESS_KEY_ID: prompted('AWS_ACCESS_KEY_ID', 'AWS access key ID', true),
-  AWS_ENDPOINT_URL_S3: prompted('AWS_ENDPOINT_URL_S3', 'S3 endpoint URL', true),
-  AWS_SECRET_ACCESS_KEY: prompted('AWS_SECRET_ACCESS_KEY', 'AWS secret access key'),
-  CLOUDFLARE_ACCOUNT_ID: prompted('CLOUDFLARE_ACCOUNT_ID', 'Cloudflare account ID', true),
-  CLOUDFLARE_API_TOKEN: prompted('CLOUDFLARE_API_TOKEN', 'Cloudflare API token'),
-  SPACESHIP_API_KEY: prompted('SPACESHIP_API_KEY', 'Spaceship API key'),
-  SPACESHIP_API_SECRET: prompted('SPACESHIP_API_SECRET', 'Spaceship API secret'),
-  TAILSCALE_OAUTH_CLIENT_ID: prompted(
-    'TAILSCALE_OAUTH_CLIENT_ID',
-    'Tailscale OAuth client ID',
-    true,
-  ),
-  TAILSCALE_OAUTH_CLIENT_SECRET: prompted(
-    'TAILSCALE_OAUTH_CLIENT_SECRET',
-    'Tailscale OAuth client secret',
-  ),
-}
+  smtp_password: prompted('SMTP password'),
+  tailscale_auth_key: prompted('Tailscale auth key'),
+  cloudflare_api_token: prompted('Cloudflare API token'),
+  github_authentication_only_token: prompted('GitHub authentication-only token'),
+  AWS_ACCESS_KEY_ID: prompted('AWS access key ID', true),
+  AWS_ENDPOINT_URL_S3: prompted('S3 endpoint URL', true),
+  AWS_SECRET_ACCESS_KEY: prompted('AWS secret access key'),
+  CLOUDFLARE_ACCOUNT_ID: prompted('Cloudflare account ID', true),
+  CLOUDFLARE_API_TOKEN: prompted('Cloudflare API token'),
+  SPACESHIP_API_KEY: prompted('Spaceship API key'),
+  SPACESHIP_API_SECRET: prompted('Spaceship API secret'),
+  TAILSCALE_OAUTH_CLIENT_ID: prompted('Tailscale OAuth client ID', true),
+  TAILSCALE_OAUTH_CLIENT_SECRET: prompted('Tailscale OAuth client secret'),
+} as const satisfies Readonly<Record<string, SecretDefinition>>
+
+/** Every sops key with a definition in `secretDefinitions`. */
+export type SecretKey = keyof typeof secretDefinitions
 
 /** The credentials each OpenTofu stage reads from its sops file. */
 export const tofuSecretKeys = {
@@ -205,7 +192,7 @@ export const tofuSecretKeys = {
     'TAILSCALE_OAUTH_CLIENT_ID',
     'TAILSCALE_OAUTH_CLIENT_SECRET',
   ],
-} as const satisfies Readonly<Record<string, ReadonlyArray<string>>>
+} as const satisfies Readonly<Record<string, ReadonlyArray<SecretKey>>>
 
 /** The OpenTofu stages declared by `tofuSecretKeys`. */
 export type TofuStage = keyof typeof tofuSecretKeys

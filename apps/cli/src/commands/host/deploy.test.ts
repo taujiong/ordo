@@ -90,23 +90,6 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
     )
   })
 
-  it.effect('skips the secret check with --skip-secret-check', () => {
-    const calls: RunnerCall[] = []
-
-    return withCliServices(
-      makeWorkspace(Effect.succeed('/repo')),
-      recordExecute(calls),
-      makeManifest(),
-    )(
-      Effect.gen(function* () {
-        yield* runDeploy(['intel-nixos', '--skip-secret-check'])
-
-        expect(calls).toHaveLength(1)
-        expect(calls[0]?.command).toBe('deploy')
-      }),
-    )
-  })
-
   it.effect('rejects forwarded arguments without a host', () => {
     const calls: RunnerCall[] = []
 

@@ -16,7 +16,11 @@ import * as Stream from 'effect/Stream'
 import * as String from 'effect/String'
 
 import { CommandRunner } from '#/services/command-runner.ts'
-import type { CommandRunError } from '#/services/command-runner.ts'
+import type {
+  CommandRunError,
+  CommandRunOptions,
+  CommandRunResult,
+} from '#/services/command-runner.ts'
 import { Workspace } from '#/services/workspace.ts'
 import type { WorkspaceNotFound } from '#/services/workspace.ts'
 
@@ -32,7 +36,7 @@ const yamlExtension = '.yaml'
 const SecretValues = Schema.Record(Schema.String, Schema.String)
 
 const encodeStdin = (text: string): Stream.Stream<Uint8Array> =>
-  Stream.make(new TextEncoder().encode(text))
+  Stream.encodeText(Stream.make(text))
 
 // The inputs are plain strings and string records, so JSON.stringify cannot throw.
 // oxlint-disable-next-line effecttsgo/global-json
@@ -166,21 +170,29 @@ export const SecretLive = Layer.effect(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
 
-    const decrypt = ({ id }: SecretDecryptOptions) =>
+    const resolveTarget = (id: string) =>
       Effect.gen(function* () {
         const root = yield* workspace.root
         const file = yield* resolveSecretFilePath(id, root, path)
-        const config = path.join(root, sopsConfigPath)
+        return { file, config: path.join(root, sopsConfigPath) }
+      })
 
-        // `--config` is a global sops flag and must precede the subcommand.
-        const result = yield* runner.run('sops', [
-          '--config',
-          config,
-          'decrypt',
-          '--output-type',
-          'json',
-          file,
-        ])
+    // `--config` is a global sops flag and must precede the subcommand.
+    const runSops = (config: string, args: ReadonlyArray<string>, options?: CommandRunOptions) =>
+      runner.run('sops', ['--config', config, ...args], options)
+
+    const setError = (file: string, operation: 'set' | 'create', result: CommandRunResult) =>
+      SecretSetError.make({
+        file,
+        operation,
+        exitCode: result.exitCode,
+        stderr: result.stderr,
+      })
+
+    const decrypt = ({ id }: SecretDecryptOptions) =>
+      Effect.gen(function* () {
+        const { file, config } = yield* resolveTarget(id)
+        const result = yield* runSops(config, ['decrypt', '--output-type', 'json', file])
 
         if (result.exitCode !== 0) {
           return yield* SecretDecryptError.make({
@@ -206,9 +218,7 @@ export const SecretLive = Layer.effect(
 
     const set = ({ id, values }: SecretSetOptions) =>
       Effect.gen(function* () {
-        const root = yield* workspace.root
-        const file = yield* resolveSecretFilePath(id, root, path)
-        const config = path.join(root, sopsConfigPath)
+        const { file, config } = yield* resolveTarget(id)
 
         const entries = Array.sortWith(Record.toEntries(values), ([key]) => key, Order.String)
 
@@ -239,27 +249,20 @@ export const SecretLive = Layer.effect(
             for (const [key, value] of entries) {
               // `sops set` reads the JSON-encoded value from stdin; the key still
               // appears in argv as a sops path.
-              const result = yield* runner.run(
-                'sops',
-                ['--config', config, 'set', '--value-stdin', temp, encodeJson([key])],
+              const result = yield* runSops(
+                config,
+                ['set', '--value-stdin', temp, encodeJson([key])],
                 { stdin: encodeStdin(encodeJson(value)) },
               )
 
               if (result.exitCode !== 0) {
-                return yield* SecretSetError.make({
-                  file,
-                  operation: 'set',
-                  exitCode: result.exitCode,
-                  stderr: result.stderr,
-                })
+                return yield* setError(file, 'set', result)
               }
             }
           } else {
-            const result = yield* runner.run(
-              'sops',
+            const result = yield* runSops(
+              config,
               [
-                '--config',
-                config,
                 'encrypt',
                 '--input-type',
                 'json',
@@ -272,12 +275,7 @@ export const SecretLive = Layer.effect(
             )
 
             if (result.exitCode !== 0) {
-              return yield* SecretSetError.make({
-                file,
-                operation: 'create',
-                exitCode: result.exitCode,
-                stderr: result.stderr,
-              })
+              return yield* setError(file, 'create', result)
             }
 
             yield* fs

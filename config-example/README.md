@@ -57,9 +57,8 @@ Then replace every placeholder before deploying:
   commands use the static `tofuSecretKeys` map in
   `apps/cli/src/blueprints/secret.ts`. Both generate missing or empty values
   interactively from the definitions in that file. Non-interactive runs fail
-  with the missing list; add `--skip-secret-check` to either command to skip the
-  check. A new tofu credential needs a definition there and an entry in
-  `tofuSecretKeys` in the same change.
+  with the missing list. A new tofu credential needs a definition there and an
+  entry in `tofuSecretKeys` in the same change.
 
 After editing, render the private tree with:
 

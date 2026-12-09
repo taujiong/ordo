@@ -2,6 +2,7 @@ import * as Array from 'effect/Array'
 import * as Effect from 'effect/Effect'
 import * as Option from 'effect/Option'
 import * as Order from 'effect/Order'
+import * as Predicate from 'effect/Predicate'
 import * as Record from 'effect/Record'
 import * as Result from 'effect/Result'
 import * as Schema from 'effect/Schema'
@@ -14,12 +15,12 @@ import { StaticSchema } from '#/models/static.ts'
 import { User, UserSchema } from '#/models/user.ts'
 import { HostNameSchema, UserNameSchema } from '#/utils/common-schemas.ts'
 
-export const ManifestIssueSchema = Schema.Struct({
+const ManifestIssueSchema = Schema.Struct({
   path: Schema.String,
   message: Schema.String,
 })
 
-export type ManifestIssue = typeof ManifestIssueSchema.Type
+type ManifestIssue = typeof ManifestIssueSchema.Type
 
 /** Why a manifest could not be decoded, with one issue per invalid location. */
 export class ManifestDecodeError extends Schema.TaggedError<ManifestDecodeError, {}>()(
@@ -85,9 +86,6 @@ const schemaIssues = (error: Schema.SchemaError): ReadonlyArray<ManifestIssue> =
     message: issue.message,
   }))
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
 const checkName = (name: string, schema: typeof HostNameSchema): string | undefined => {
   const result = Schema.decodeResult(schema)(name)
   return Result.isFailure(result) ? result.failure.message : undefined
@@ -98,7 +96,7 @@ const nameIssues = (
   schema: typeof HostNameSchema,
   parent: string,
 ): ReadonlyArray<ManifestIssue> => {
-  if (!isRecord(value)) return []
+  if (!Predicate.isObject(value)) return []
 
   return Array.flatMap(Record.keys(value), (name) => {
     const message = checkName(name, schema)
@@ -107,8 +105,8 @@ const nameIssues = (
 }
 
 /** Validates only the host and user record keys, independent of the value schemas. */
-export const manifestNameIssues = (input: unknown): ReadonlyArray<ManifestIssue> => {
-  if (!isRecord(input)) return []
+const manifestNameIssues = (input: unknown): ReadonlyArray<ManifestIssue> => {
+  if (!Predicate.isObject(input)) return []
 
   return [
     ...nameIssues(input['hosts'], HostNameSchema, 'hosts'),

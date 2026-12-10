@@ -4,13 +4,11 @@ import * as Schema from 'effect/Schema'
 import * as String from 'effect/String'
 
 import {
-  AccountNameSchema,
   DomainSchema,
+  Ed25519SshPublicKeySchema,
   EmailSchema,
   HostNameSchema,
   PortSchema,
-  SmtpUserSchema,
-  SshPublicKeySchema,
   TimeZoneSchema,
   UserNameSchema,
 } from '#/utils/common-schemas.ts'
@@ -45,52 +43,6 @@ it.effect('UserNameSchema rejects invalid identifiers', () =>
 
     const trailingHyphen = yield* Schema.decodeEffect(UserNameSchema)('alice-').pipe(Effect.flip)
     expect(trailingHyphen.message).toContain('is not a valid user identifier')
-  }),
-)
-
-it.effect('AccountNameSchema allows at most 32 characters', () =>
-  Effect.gen(function* () {
-    const account = String.repeat(32)('a')
-    const value = yield* Schema.decodeEffect(AccountNameSchema)(account)
-    expect(value).toBe(account)
-
-    const error = yield* Schema.decodeEffect(AccountNameSchema)(String.repeat(33)('a')).pipe(
-      Effect.flip,
-    )
-    expect(error.message).toContain('is not a valid account name')
-  }),
-)
-
-it.effect('AccountNameSchema rejects a trailing hyphen and uppercase letters', () =>
-  Effect.gen(function* () {
-    const trailingHyphen = yield* Schema.decodeEffect(AccountNameSchema)('alice-').pipe(Effect.flip)
-    expect(trailingHyphen.message).toContain('is not a valid account name')
-
-    const uppercase = yield* Schema.decodeEffect(AccountNameSchema)('Alice').pipe(Effect.flip)
-    expect(uppercase.message).toContain('is not a valid account name')
-  }),
-)
-
-it.effect('SmtpUserSchema accepts a plain or email-style user name', () =>
-  Effect.gen(function* () {
-    const plain = yield* Schema.decodeEffect(SmtpUserSchema)('alice')
-    expect(plain).toBe('alice')
-
-    const emailStyle = yield* Schema.decodeEffect(SmtpUserSchema)('alice@example.com')
-    expect(emailStyle).toBe('alice@example.com')
-  }),
-)
-
-it.effect('SmtpUserSchema rejects an empty, blank, or multiline user name', () =>
-  Effect.gen(function* () {
-    const empty = yield* Schema.decodeEffect(SmtpUserSchema)('').pipe(Effect.flip)
-    expect(empty.message).toContain('expected a non-empty single-line SMTP user name')
-
-    const blank = yield* Schema.decodeEffect(SmtpUserSchema)('   ').pipe(Effect.flip)
-    expect(blank.message).toContain('expected a non-empty single-line SMTP user name')
-
-    const multiline = yield* Schema.decodeEffect(SmtpUserSchema)('alice\nbob').pipe(Effect.flip)
-    expect(multiline.message).toContain('expected a non-empty single-line SMTP user name')
   }),
 )
 
@@ -160,17 +112,17 @@ it.effect('PortSchema accepts a valid port and rejects an out-of-range port', ()
   }),
 )
 
-it.effect('SshPublicKeySchema accepts only a single-line ed25519 key', () =>
+it.effect('Ed25519SshPublicKeySchema accepts only a single-line ed25519 key', () =>
   Effect.gen(function* () {
-    const value = yield* Schema.decodeEffect(SshPublicKeySchema)(SSH_KEY)
+    const value = yield* Schema.decodeEffect(Ed25519SshPublicKeySchema)(SSH_KEY)
     expect(value).toBe(SSH_KEY)
 
-    const unsupported = yield* Schema.decodeEffect(SshPublicKeySchema)(
+    const unsupported = yield* Schema.decodeEffect(Ed25519SshPublicKeySchema)(
       'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ',
     ).pipe(Effect.flip)
     expect(unsupported.message).toContain('expected a single-line ed25519 OpenSSH public key')
 
-    const multiline = yield* Schema.decodeEffect(SshPublicKeySchema)(`${SSH_KEY}\n`).pipe(
+    const multiline = yield* Schema.decodeEffect(Ed25519SshPublicKeySchema)(`${SSH_KEY}\n`).pipe(
       Effect.flip,
     )
     expect(multiline.message).toContain('expected a single-line ed25519 OpenSSH public key')

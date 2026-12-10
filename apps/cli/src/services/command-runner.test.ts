@@ -115,8 +115,8 @@ it.layer(TestLayer, { buildPerTest: true })('CommandRunner', (it) => {
       const harness = yield* Harness
       harness.script('node --version', { exitCode: 0 })
 
-      const runner = yield* CommandRunner
-      yield* runner.execute('node', ['--version'], { cwd: '/tmp/work' })
+      const commandRunner = yield* CommandRunner
+      yield* commandRunner.execute('node', ['--version'], { cwd: '/tmp/work' })
 
       expect(harness.calls).toHaveLength(1)
       expect(harness.calls[0]?.key).toBe('node --version')
@@ -129,8 +129,8 @@ it.layer(TestLayer, { buildPerTest: true })('CommandRunner', (it) => {
       const harness = yield* Harness
       harness.script('node --version', { exitCode: 2 })
 
-      const runner = yield* CommandRunner
-      const error = yield* runner.execute('node', ['--version']).pipe(Effect.flip)
+      const commandRunner = yield* CommandRunner
+      const error = yield* commandRunner.execute('node', ['--version']).pipe(Effect.flip)
 
       expect(error._tag).toBe('CommandExitNonZero')
       if (error._tag !== 'CommandExitNonZero') {
@@ -145,8 +145,8 @@ it.layer(TestLayer, { buildPerTest: true })('CommandRunner', (it) => {
 
   it.effect('execute maps a spawn failure to CommandRunError', () =>
     Effect.gen(function* () {
-      const runner = yield* CommandRunner
-      const error = yield* runner.execute('node', ['--version']).pipe(Effect.flip)
+      const commandRunner = yield* CommandRunner
+      const error = yield* commandRunner.execute('node', ['--version']).pipe(Effect.flip)
 
       expect(error._tag).toBe('CommandRunError')
       if (error._tag !== 'CommandRunError') {
@@ -164,8 +164,8 @@ it.layer(TestLayer, { buildPerTest: true })('CommandRunner', (it) => {
       const harness = yield* Harness
       harness.script('node -e', { exitCode: 0, stdout: 'hello\n', stderr: 'warn\n' })
 
-      const runner = yield* CommandRunner
-      const result = yield* runner.run('node', ['-e'], { cwd: '/tmp/work' })
+      const commandRunner = yield* CommandRunner
+      const result = yield* commandRunner.run('node', ['-e'], { cwd: '/tmp/work' })
 
       expect(result).toEqual({ exitCode: 0, stdout: 'hello\n', stderr: 'warn\n' })
       expect(harness.calls).toHaveLength(1)
@@ -182,17 +182,59 @@ it.layer(TestLayer, { buildPerTest: true })('CommandRunner', (it) => {
       const harness = yield* Harness
       harness.script('node -e', { exitCode: 2, stdout: 'out', stderr: 'err' })
 
-      const runner = yield* CommandRunner
-      const result: CommandRunResult = yield* runner.run('node', ['-e'])
+      const commandRunner = yield* CommandRunner
+      const result: CommandRunResult = yield* commandRunner.run('node', ['-e'])
 
       expect(result).toEqual({ exitCode: 2, stdout: 'out', stderr: 'err' })
     }),
   )
 
+  it.effect('run with throwOnExitNonZero fails with the captured output', () =>
+    Effect.gen(function* () {
+      const harness = yield* Harness
+      harness.script('node -e', { exitCode: 2, stdout: 'out\n', stderr: 'err\n' })
+
+      const commandRunner = yield* CommandRunner
+      const error = yield* commandRunner
+        .run('node', ['-e'], { cwd: '/tmp/work', throwOnExitNonZero: true })
+        .pipe(Effect.flip)
+
+      expect(error._tag).toBe('CommandExitNonZero')
+      if (error._tag !== 'CommandExitNonZero') {
+        return yield* Effect.die(new Error('expected CommandExitNonZero'))
+      }
+
+      expect(error.command).toBe('node -e')
+      expect(error.exitCode).toBe(2)
+      expect(error.stdout).toBe('out\n')
+      expect(error.stderr).toBe('err\n')
+      expect(error.message).toBe('Command (node -e) exited with code 2\nerr')
+      expect(error.message).not.toContain('out')
+      expect(harness.calls[0]?.options).toMatchObject({
+        cwd: '/tmp/work',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      expect(harness.calls[0]?.options).not.toHaveProperty('throwOnExitNonZero')
+    }),
+  )
+
+  it.effect('run with throwOnExitNonZero returns a zero exit result', () =>
+    Effect.gen(function* () {
+      const harness = yield* Harness
+      harness.script('node -e', { exitCode: 0, stdout: 'hello\n', stderr: '' })
+
+      const commandRunner = yield* CommandRunner
+      const result = yield* commandRunner.run('node', ['-e'], { throwOnExitNonZero: true })
+
+      expect(result).toEqual({ exitCode: 0, stdout: 'hello\n', stderr: '' })
+    }),
+  )
+
   it.effect('run maps a spawn failure to CommandRunError', () =>
     Effect.gen(function* () {
-      const runner = yield* CommandRunner
-      const error = yield* runner.run('node', ['-e']).pipe(Effect.flip)
+      const commandRunner = yield* CommandRunner
+      const error = yield* commandRunner.run('node', ['-e']).pipe(Effect.flip)
 
       expect(error._tag).toBe('CommandRunError')
       expect(error.command).toBe('node -e')
@@ -205,8 +247,8 @@ it.layer(TestLayer, { buildPerTest: true })('CommandRunner', (it) => {
       const harness = yield* Harness
       harness.script('node -e', { exitCode: 0 })
 
-      const runner = yield* CommandRunner
-      const result = yield* runner.run('node', ['-e'])
+      const commandRunner = yield* CommandRunner
+      const result = yield* commandRunner.run('node', ['-e'])
 
       expect(result).toEqual({ exitCode: 0, stdout: '', stderr: '' })
     }),

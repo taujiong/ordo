@@ -4,22 +4,25 @@ import * as Context from 'effect/Context'
 import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as Path from 'effect/Path'
-import type * as ChildProcess from 'effect/process/ChildProcess'
 
-import { CommandRunError, CommandRunner } from '#/services/command-runner.ts'
-import type { CommandRunnerApi, CommandRunResult } from '#/services/command-runner.ts'
-import { Workspace, WorkspaceLive } from '#/services/workspace.ts'
+import { CommandExitNonZero, CommandRunError, CommandRunner } from '#/services/command-runner.ts'
+import type {
+  CommandRunnerApi,
+  CommandRunOptions,
+  CommandRunResult,
+} from '#/services/command-runner.ts'
+import { WorkspaceLive, WorkspaceService } from '#/services/workspace.ts'
 
 interface RunnerCall {
   readonly method: 'run'
   readonly command: string
   readonly args: ReadonlyArray<string>
-  readonly options: ChildProcess.CommandOptions | undefined
+  readonly options: CommandRunOptions | undefined
 }
 
 interface HarnessApi {
   readonly calls: RunnerCall[]
-  run: (call: RunnerCall) => Effect.Effect<CommandRunResult, CommandRunError>
+  run: (call: RunnerCall) => Effect.Effect<CommandRunResult, CommandRunError | CommandExitNonZero>
 }
 
 class Harness extends Context.Service<Harness, HarnessApi>()(
@@ -66,17 +69,25 @@ const setGitRoot = (harness: HarnessApi, stdout: string, stderr = '') => {
 }
 
 const setGitRootFailure = (harness: HarnessApi, exitCode: number, stderr = '') => {
-  harness.run = () => Effect.succeed({ exitCode, stdout: '', stderr })
+  harness.run = () =>
+    Effect.fail(
+      CommandExitNonZero.make({
+        command: 'git rev-parse --show-toplevel',
+        exitCode,
+        stdout: '',
+        stderr,
+      }),
+    )
 }
 
-it.layer(TestLayer, { buildPerTest: true })('Workspace', (it) => {
+it.layer(TestLayer, { buildPerTest: true })('WorkspaceService', (it) => {
   it.effect('root resolves the git top level and trims trailing whitespace', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
       setGitRoot(harness, '/repo\n')
 
-      const workspace = yield* Workspace
-      const root = yield* workspace.root
+      const workspaceService = yield* WorkspaceService
+      const root = yield* workspaceService.root
 
       expect(root).toBe('/repo')
       expect(harness.calls).toHaveLength(1)
@@ -84,6 +95,7 @@ it.layer(TestLayer, { buildPerTest: true })('Workspace', (it) => {
         method: 'run',
         command: 'git',
         args: ['rev-parse', '--show-toplevel'],
+        options: { throwOnExitNonZero: true },
       })
     }),
   )
@@ -93,8 +105,8 @@ it.layer(TestLayer, { buildPerTest: true })('Workspace', (it) => {
       const harness = yield* Harness
       setGitRoot(harness, '/repo\n')
 
-      const workspace = yield* Workspace
-      const configRoot = yield* workspace.configRoot
+      const workspaceService = yield* WorkspaceService
+      const configRoot = yield* workspaceService.configRoot
 
       expect(configRoot).toBe('/repo/config')
     }),
@@ -105,9 +117,9 @@ it.layer(TestLayer, { buildPerTest: true })('Workspace', (it) => {
       const harness = yield* Harness
       setGitRoot(harness, '/repo\n')
 
-      const workspace = yield* Workspace
-      const first = yield* workspace.root
-      const second = yield* workspace.root
+      const workspaceService = yield* WorkspaceService
+      const first = yield* workspaceService.root
+      const second = yield* workspaceService.root
 
       expect(first).toBe('/repo')
       expect(second).toBe('/repo')
@@ -120,14 +132,16 @@ it.layer(TestLayer, { buildPerTest: true })('Workspace', (it) => {
       const harness = yield* Harness
       setGitRootFailure(harness, 128, 'fatal: not a git repository\n')
 
-      const workspace = yield* Workspace
-      const error = yield* workspace.root.pipe(Effect.flip)
+      const workspaceService = yield* WorkspaceService
+      const error = yield* workspaceService.root.pipe(Effect.flip)
 
       expect(error._tag).toBe('WorkspaceNotFound')
       expect(error.from).toBe(process.cwd())
-      expect(error.cause.message).toBe('fatal: not a git repository')
+      expect(error.cause.message).toBe(
+        'Command (git rev-parse --show-toplevel) exited with code 128\nfatal: not a git repository',
+      )
       expect(error.message).toBe(
-        `Failed to resolve the workspace root from ${process.cwd()}:\n  fatal: not a git repository`,
+        `Failed to resolve the workspace root from ${process.cwd()}:\n  Command (git rev-parse --show-toplevel) exited with code 128\nfatal: not a git repository`,
       )
     }),
   )
@@ -137,11 +151,13 @@ it.layer(TestLayer, { buildPerTest: true })('Workspace', (it) => {
       const harness = yield* Harness
       setGitRootFailure(harness, 128)
 
-      const workspace = yield* Workspace
-      const error = yield* workspace.root.pipe(Effect.flip)
+      const workspaceService = yield* WorkspaceService
+      const error = yield* workspaceService.root.pipe(Effect.flip)
 
       expect(error._tag).toBe('WorkspaceNotFound')
-      expect(error.cause.message).toBe('git rev-parse --show-toplevel exited with code 128')
+      expect(error.cause.message).toBe(
+        'Command (git rev-parse --show-toplevel) exited with code 128',
+      )
     }),
   )
 
@@ -150,8 +166,8 @@ it.layer(TestLayer, { buildPerTest: true })('Workspace', (it) => {
       const harness = yield* Harness
       setGitRoot(harness, '  \n')
 
-      const workspace = yield* Workspace
-      const error = yield* workspace.root.pipe(Effect.flip)
+      const workspaceService = yield* WorkspaceService
+      const error = yield* workspaceService.root.pipe(Effect.flip)
 
       expect(error._tag).toBe('WorkspaceNotFound')
       expect(error.cause.message).toBe('git rev-parse --show-toplevel returned an empty path')
@@ -167,9 +183,9 @@ it.layer(TestLayer, { buildPerTest: true })('Workspace', (it) => {
       })
       harness.run = () => Effect.fail(runError)
 
-      const workspace = yield* Workspace
-      const first = yield* workspace.root.pipe(Effect.flip)
-      const second = yield* workspace.root.pipe(Effect.flip)
+      const workspaceService = yield* WorkspaceService
+      const first = yield* workspaceService.root.pipe(Effect.flip)
+      const second = yield* workspaceService.root.pipe(Effect.flip)
 
       expect(first._tag).toBe('WorkspaceNotFound')
       expect(first.cause).toBe(runError)

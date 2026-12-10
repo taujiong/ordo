@@ -6,28 +6,20 @@ import * as Option from 'effect/Option'
 import * as Path from 'effect/Path'
 import * as String from 'effect/String'
 
-import { tofuSecretKeys } from '#/blueprints/secret.ts'
-import type { TofuStage } from '#/blueprints/secret.ts'
+import { tofuStageDefinitions } from '#/blueprints/tofu.ts'
+import type { TofuStage } from '#/blueprints/tofu.ts'
 import { CommandRunner } from '#/services/command-runner.ts'
 import type { CommandExitNonZero, CommandRunError } from '#/services/command-runner.ts'
-import { Secret } from '#/services/secret.ts'
+import { SecretService } from '#/services/secret.ts'
 import type { SecretError } from '#/services/secret.ts'
-import { Workspace } from '#/services/workspace.ts'
+import { WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceNotFound } from '#/services/workspace.ts'
-import { ensureSecrets } from '#/utils/secret-ensure.ts'
-import type { SecretEnsureError, SecretEnsureRequirements } from '#/utils/secret-ensure.ts'
 
-export { TOFU_STAGES, type TofuStage } from '#/blueprints/secret.ts'
-
-/** Workspace-relative sops file for a stage; also the id passed to `Secret`. */
+/** Workspace-relative sops file for a stage; also the id passed to `SecretService`. */
 const stageSecretsId = (stage: TofuStage) => `tofu/${stage}.yaml`
 
 /** Commands that never read credentials from the environment. */
 const credentialFreeCommands = new Set(['validate', 'fmt', 'version'])
-
-/** An `init` that skips the remote backend never reads backend credentials. */
-const disablesBackend = (args: ReadonlyArray<string>): boolean =>
-  Array.some(args, (arg) => arg === '-backend=false')
 
 const needsCredentials = (args: ReadonlyArray<string>): boolean => {
   const command = Option.getOrUndefined(Array.head(args))
@@ -35,16 +27,11 @@ const needsCredentials = (args: ReadonlyArray<string>): boolean => {
     command !== undefined &&
     !String.startsWith('-')(command) &&
     !credentialFreeCommands.has(command) &&
-    !(command === 'init' && disablesBackend(args))
+    !(command === 'init' && Array.some(args, (arg) => arg === '-backend=false'))
   )
 }
 
-export type TofuError =
-  | CommandExitNonZero
-  | CommandRunError
-  | WorkspaceNotFound
-  | SecretError
-  | SecretEnsureError
+export type TofuError = CommandExitNonZero | CommandRunError | WorkspaceNotFound | SecretError
 
 export interface TofuApi {
   readonly invokeTofu: (
@@ -53,36 +40,37 @@ export interface TofuApi {
   ) => Effect.Effect<void, TofuError>
 }
 
-export class Tofu extends Context.Service<Tofu, TofuApi>()('@ordo/cli/services/tofu') {}
+export class TofuService extends Context.Service<TofuService, TofuApi>()(
+  '@ordo/cli/services/tofu/TofuService',
+) {}
 
 export const TofuLive = Layer.effect(
-  Tofu,
+  TofuService,
   Effect.gen(function* () {
-    const workspace = yield* Workspace
-    const runner = yield* CommandRunner
-    const secret = yield* Secret
+    const workspaceService = yield* WorkspaceService
+    const commandRunner = yield* CommandRunner
+    const secretService = yield* SecretService
     const path = yield* Path.Path
-    const context = yield* Effect.context<SecretEnsureRequirements>()
 
     const invokeTofu = (stage: TofuStage, args: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         const useSecrets = needsCredentials(args)
 
         if (useSecrets) {
-          const entries = Array.map(tofuSecretKeys[stage], (key) => ({
+          const entries = Array.map(tofuStageDefinitions[stage].requiredSecrets, (key) => ({
             requirement: { file: stageSecretsId(stage), key },
             context: { kind: 'tofu' as const, stage },
           }))
 
-          yield* ensureSecrets(entries).pipe(Effect.provide(context))
+          yield* secretService.ensure(entries)
         }
 
-        const root = yield* workspace.root
+        const root = yield* workspaceService.root
         const secrets = useSecrets
-          ? yield* secret.decrypt({ id: stageSecretsId(stage) })
+          ? yield* secretService.decrypt({ id: stageSecretsId(stage) })
           : undefined
 
-        yield* runner.execute('tofu', args, {
+        yield* commandRunner.execute('tofu', args, {
           cwd: path.join(root, `opentofu/${stage}`),
           ...(secrets === undefined ? {} : { env: { ...secrets }, extendEnv: true }),
           stdin: 'inherit',
@@ -91,6 +79,6 @@ export const TofuLive = Layer.effect(
         })
       })
 
-    return Tofu.of({ invokeTofu })
+    return TofuService.of({ invokeTofu })
   }),
 )

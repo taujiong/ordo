@@ -68,7 +68,7 @@ it.effect('rejects an invalid host name in the record key', () =>
     expect(error.issues).toEqual([
       {
         path: 'hosts.Bad_Host',
-        message: expect.stringContaining("'Bad_Host' is not a valid host identifier"),
+        message: 'Expected no excess property',
       },
     ])
   }),
@@ -84,13 +84,13 @@ it.effect('rejects an invalid user key in the record key', () =>
     expect(error.issues).toEqual([
       {
         path: 'users.Bad-',
-        message: expect.stringContaining("'Bad-' is not a valid user identifier"),
+        message: 'Expected no excess property',
       },
     ])
   }),
 )
 
-it.effect('reports key and value issues together', () =>
+it.effect('reports an invalid record key without decoding its value', () =>
   Effect.gen(function* () {
     const error = yield* resolveManifest({
       ...validData,
@@ -102,11 +102,7 @@ it.effect('reports key and value issues together', () =>
     expect(error.issues).toEqual([
       {
         path: 'hosts.Bad_Host',
-        message: expect.stringContaining("'Bad_Host' is not a valid host identifier"),
-      },
-      {
-        path: 'hosts.Bad_Host.system',
-        message: expect.stringContaining('Expected'),
+        message: 'Expected no excess property',
       },
     ])
   }),
@@ -162,7 +158,7 @@ it.effect('formats unusual record keys as bracketed path segments', () =>
     expect(error.issues).toEqual([
       {
         path: 'hosts["Bad.Host"]',
-        message: expect.stringContaining("'Bad.Host' is not a valid host identifier"),
+        message: 'Expected no excess property',
       },
     ])
   }),

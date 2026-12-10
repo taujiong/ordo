@@ -27,14 +27,14 @@ it.effect('StaticSchema requires a dotted lowercase smtp host', () =>
   }),
 )
 
-it.effect('StaticSchema accepts an email-style smtp user', () =>
+it.effect('StaticSchema rejects an email-style smtp user', () =>
   Effect.gen(function* () {
-    const value = yield* Schema.decodeEffect(StaticSchema)({
+    const error = yield* Schema.decodeEffect(StaticSchema)({
       ...validStatic,
       smtp: { ...validStatic.smtp, user: 'alice@example.com' },
-    })
+    }).pipe(Effect.flip)
 
-    expect(value.smtp.user).toBe('alice@example.com')
+    expect(error.message).toContain('is not a valid user identifier')
   }),
 )
 
@@ -44,13 +44,13 @@ it.effect('StaticSchema rejects an empty or multiline smtp user', () =>
       ...validStatic,
       smtp: { ...validStatic.smtp, user: '' },
     }).pipe(Effect.flip)
-    expect(empty.message).toContain('expected a non-empty single-line SMTP user name')
+    expect(empty.message).toContain('is not a valid user identifier')
 
     const multiline = yield* Schema.decodeEffect(StaticSchema)({
       ...validStatic,
       smtp: { ...validStatic.smtp, user: 'alice\nbob' },
     }).pipe(Effect.flip)
-    expect(multiline.message).toContain('expected a non-empty single-line SMTP user name')
+    expect(multiline.message).toContain('is not a valid user identifier')
   }),
 )
 

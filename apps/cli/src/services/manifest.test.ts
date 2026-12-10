@@ -11,7 +11,7 @@ import * as Schema from 'effect/Schema'
 import type { ManifestData } from '#/models/manifest.ts'
 import { ManifestService, ManifestLive } from '#/services/manifest.ts'
 import type { ManifestInvalid, ManifestUnreadable } from '#/services/manifest.ts'
-import { Workspace } from '#/services/workspace.ts'
+import { WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceNotFound } from '#/services/workspace.ts'
 import { makeWorkspace, nixosHost, validManifest } from '#/test-support.ts'
 
@@ -52,7 +52,7 @@ const FileSystemLive = Layer.effect(
 
 const BaseLayer = Layer.mergeAll(
   Path.layer,
-  Layer.succeed(Workspace, makeWorkspace(Effect.succeed('/repo'))),
+  Layer.succeed(WorkspaceService, makeWorkspace(Effect.succeed('/repo'))),
   HarnessLive,
 )
 const FileSystemProvided = Layer.provideMerge(FileSystemLive, BaseLayer)
@@ -102,8 +102,8 @@ const expectSchemaInvalid = (manifest: unknown, description: string) =>
     const text = yield* toJsonString(manifest)
     readText(harness, text)
 
-    const service = yield* ManifestService
-    const error = yield* service.resolveManifest.pipe(Effect.flip)
+    const manifestService = yield* ManifestService
+    const error = yield* manifestService.resolveManifest.pipe(Effect.flip)
 
     expect(error._tag, description).toBe('ManifestInvalid')
     expect(error.message, description).toContain(MANIFEST_PATH)
@@ -115,8 +115,8 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       yield* readManifest(harness)
 
-      const service = yield* ManifestService
-      const manifest = yield* service.resolveManifest
+      const manifestService = yield* ManifestService
+      const manifest = yield* manifestService.resolveManifest
 
       expect(manifest.hostNames).toEqual(['intel-nixos', 'm1-mac'])
       expect(harness.readPaths).toEqual([MANIFEST_PATH])
@@ -128,9 +128,9 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       yield* readManifest(harness)
 
-      const service = yield* ManifestService
-      const first = yield* service.resolveManifest
-      const second = yield* service.resolveManifest
+      const manifestService = yield* ManifestService
+      const first = yield* manifestService.resolveManifest
+      const second = yield* manifestService.resolveManifest
       const host = first.resolveHost('intel-nixos')
 
       expect(first.hostNames).toEqual(['intel-nixos', 'm1-mac'])
@@ -145,8 +145,8 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       yield* readManifest(harness)
 
-      const service = yield* ManifestService
-      const manifest = yield* service.resolveManifest
+      const manifestService = yield* ManifestService
+      const manifest = yield* manifestService.resolveManifest
       const found = manifest.resolveHost('m1-mac')
       const missing = manifest.resolveHost('missing')
 
@@ -160,8 +160,8 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       yield* readManifest(harness, { ...validManifest, hosts: {} })
 
-      const service = yield* ManifestService
-      const manifest = yield* service.resolveManifest
+      const manifestService = yield* ManifestService
+      const manifest = yield* manifestService.resolveManifest
 
       expect(manifest.hostNames).toEqual([])
     }),
@@ -172,8 +172,8 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       readText(harness, 'not json')
 
-      const service = yield* ManifestService
-      const error = yield* service.resolveManifest.pipe(Effect.flip)
+      const manifestService = yield* ManifestService
+      const error = yield* manifestService.resolveManifest.pipe(Effect.flip)
 
       expectManifestInvalid(error)
       expect(error.message).toContain(MANIFEST_PATH)
@@ -185,8 +185,8 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       yield* readManifest(harness, { ...validManifest, home: { timeZone: 'Mars/Olympus' } })
 
-      const service = yield* ManifestService
-      const error = yield* service.resolveManifest.pipe(Effect.flip)
+      const manifestService = yield* ManifestService
+      const error = yield* manifestService.resolveManifest.pipe(Effect.flip)
 
       expect(expectManifestInvalid(error).message).toContain('home.timeZone')
       expect(error.message).toContain('expected an IANA time zone')
@@ -212,8 +212,8 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       const harness = yield* Harness
       readUnreadable(harness)
 
-      const service = yield* ManifestService
-      const error = yield* service.resolveManifest.pipe(Effect.flip)
+      const manifestService = yield* ManifestService
+      const error = yield* manifestService.resolveManifest.pipe(Effect.flip)
 
       expect(error._tag).toBe('ManifestUnreadable')
       expect(error.message).toContain('Failed to read the manifest')

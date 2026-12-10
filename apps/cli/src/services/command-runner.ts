@@ -9,14 +9,15 @@ import * as Stream from 'effect/Stream'
 import * as String from 'effect/String'
 
 /**
- * A command that exited non-zero. `stderr` is set only by callers that captured
- * it with `run`; `execute` inherits it and therefore leaves it unset.
+ * A command that exited non-zero. `run` with `throwOnExitNonZero` sets both
+ * captured streams; `execute` inherits them and leaves both unset.
  */
 export class CommandExitNonZero extends Schema.TaggedError<CommandExitNonZero, {}>()(
   'CommandExitNonZero',
   {
     command: Schema.String,
     exitCode: Schema.Finite,
+    stdout: Schema.optional(Schema.String),
     stderr: Schema.optional(Schema.String),
   },
 ) {
@@ -41,7 +42,9 @@ export interface CommandRunResult {
   readonly stderr: string
 }
 
-export type CommandRunOptions = Omit<ChildProcess.CommandOptions, 'stdout' | 'stderr'>
+export type CommandRunOptions = Omit<ChildProcess.CommandOptions, 'stdout' | 'stderr'> & {
+  readonly throwOnExitNonZero?: boolean
+}
 
 export interface CommandRunnerApi {
   readonly execute: (
@@ -53,7 +56,7 @@ export interface CommandRunnerApi {
     command: string,
     args: ReadonlyArray<string>,
     options?: CommandRunOptions,
-  ) => Effect.Effect<CommandRunResult, CommandRunError>
+  ) => Effect.Effect<CommandRunResult, CommandRunError | CommandExitNonZero>
 }
 
 export class CommandRunner extends Context.Service<CommandRunner, CommandRunnerApi>()(
@@ -85,11 +88,12 @@ export const CommandRunnerLive = Layer.effect(
 
     const run = (command: string, args: ReadonlyArray<string>, options?: CommandRunOptions) => {
       const commandText = CommandLine.display([command, ...args])
+      const { throwOnExitNonZero = false, ...spawnOptions } = options ?? {}
 
       return Effect.scoped(
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(
-            ChildProcess.make(command, args, { ...options, stdout: 'pipe', stderr: 'pipe' }),
+            ChildProcess.make(command, args, { ...spawnOptions, stdout: 'pipe', stderr: 'pipe' }),
           )
 
           const result = yield* Effect.all(
@@ -107,7 +111,19 @@ export const CommandRunnerLive = Layer.effect(
             stderr: result.stderr,
           }
         }),
-      ).pipe(Effect.mapError((cause) => CommandRunError.make({ command: commandText, cause })))
+      ).pipe(
+        Effect.mapError((cause) => CommandRunError.make({ command: commandText, cause })),
+        Effect.filterOrFail(
+          (result) => !throwOnExitNonZero || result.exitCode === 0,
+          (result) =>
+            CommandExitNonZero.make({
+              command: commandText,
+              exitCode: result.exitCode,
+              stdout: result.stdout,
+              stderr: result.stderr,
+            }),
+        ),
+      )
     }
 
     return CommandRunner.of({ execute, run })

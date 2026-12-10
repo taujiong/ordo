@@ -3,9 +3,10 @@ import * as CliError from 'effect/cli/CliError'
 import * as Command from 'effect/cli/Command'
 import * as Effect from 'effect/Effect'
 
+import { TOFU_STAGES } from '#/blueprints/tofu.ts'
 import { tofuCommand } from '#/commands/tofu.ts'
 import { CommandExitNonZero } from '#/services/command-runner.ts'
-import { Tofu, TOFU_STAGES } from '#/services/tofu.ts'
+import { TofuService } from '#/services/tofu.ts'
 import type { TofuApi } from '#/services/tofu.ts'
 import { CliTestLayer, expectUserError, makeTofu } from '#/test-support.ts'
 import type { TofuCall } from '#/test-support.ts'
@@ -16,7 +17,7 @@ const runTofuCli = (args: ReadonlyArray<string>) =>
 const withTofu =
   (tofu: TofuApi) =>
   <A, E, R>(program: Effect.Effect<A, E, R>) =>
-    Effect.provideService(program, Tofu, tofu)
+    Effect.provideService(program, TofuService, tofu)
 
 it.layer(CliTestLayer, { buildPerTest: true })('tofu command', (it) => {
   for (const stage of TOFU_STAGES) {

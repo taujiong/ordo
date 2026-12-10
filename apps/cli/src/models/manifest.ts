@@ -4,7 +4,6 @@ import * as Option from 'effect/Option'
 import * as Order from 'effect/Order'
 import * as Predicate from 'effect/Predicate'
 import * as Record from 'effect/Record'
-import * as Result from 'effect/Result'
 import * as Schema from 'effect/Schema'
 import * as SchemaIssue from 'effect/SchemaIssue'
 import * as String_ from 'effect/String'
@@ -40,8 +39,8 @@ export class ManifestDecodeError extends Schema.TaggedError<ManifestDecodeError,
 export const ManifestSchema = Schema.Struct({
   home: HomeSchema,
   static: StaticSchema,
-  hosts: Schema.Record(Schema.String, HostSchema),
-  users: Schema.Record(Schema.String, UserSchema),
+  hosts: Schema.Record(HostNameSchema, HostSchema),
+  users: Schema.Record(UserNameSchema, UserSchema),
 })
 
 export type ManifestData = typeof ManifestSchema.Type
@@ -52,7 +51,7 @@ const formatPath = (segments: ReadonlyArray<PropertyKey>): string => {
   let result = ''
 
   for (const segment of segments) {
-    if (typeof segment === 'number') {
+    if (Predicate.isNumber(segment)) {
       result += `[${segment}]`
       continue
     }
@@ -79,53 +78,21 @@ const standardSchemaFormatter = SchemaIssue.makeFormatterStandardSchemaV1()
 const schemaIssues = (error: Schema.SchemaError): ReadonlyArray<ManifestIssue> =>
   Array.map(standardSchemaFormatter(error.issue).issues, (issue) => ({
     path: formatPath(
-      Array.map(issue.path ?? [], (segment) =>
-        typeof segment === 'object' && segment !== null && 'key' in segment ? segment.key : segment,
+      Array.map(
+        issue.path ?? [],
+        (segment) =>
+          (Predicate.isObject(segment) && 'key' in segment ? segment.key : segment) as PropertyKey,
       ),
     ),
     message: issue.message,
   }))
 
-const checkName = (name: string, schema: typeof HostNameSchema): string | undefined => {
-  const result = Schema.decodeResult(schema)(name)
-  return Result.isFailure(result) ? result.failure.message : undefined
-}
-
-const nameIssues = (
-  value: unknown,
-  schema: typeof HostNameSchema,
-  parent: string,
-): ReadonlyArray<ManifestIssue> => {
-  if (!Predicate.isObject(value)) return []
-
-  return Array.flatMap(Record.keys(value), (name) => {
-    const message = checkName(name, schema)
-    return message === undefined ? [] : [{ path: formatPath([parent, name]), message }]
+const toDecodeError = (error: Schema.SchemaError): ManifestDecodeError => {
+  const issues = schemaIssues(error)
+  return ManifestDecodeError.make({
+    issues: [Option.getOrThrow(Array.head(issues)), ...Array.drop(1)(issues)],
   })
 }
-
-/** Validates only the host and user record keys, independent of the value schemas. */
-const manifestNameIssues = (input: unknown): ReadonlyArray<ManifestIssue> => {
-  if (!Predicate.isObject(input)) return []
-
-  return [
-    ...nameIssues(input['hosts'], HostNameSchema, 'hosts'),
-    ...nameIssues(input['users'], UserNameSchema, 'users'),
-  ]
-}
-
-const dedupeIssues = (issues: ReadonlyArray<ManifestIssue>): ReadonlyArray<ManifestIssue> =>
-  Array.dedupeWith(
-    issues,
-    (left, right) => left.path === right.path && left.message === right.message,
-  )
-
-const failDecode = (issues: ReadonlyArray<ManifestIssue>) =>
-  Effect.fail(
-    ManifestDecodeError.make({
-      issues: [Option.getOrThrow(Array.head(issues)), ...Array.drop(1)(issues)],
-    }),
-  )
 
 /** Decoded manifest data. Expose additional fields through getters when a consumer needs them. */
 export class Manifest {
@@ -136,23 +103,15 @@ export class Manifest {
   }
 
   static fromUnknown(input: unknown): Effect.Effect<Manifest, ManifestDecodeError> {
-    return Effect.gen(function* () {
-      const nameIssues = manifestNameIssues(input)
-      const result = Schema.decodeUnknownResult(ManifestSchema, {
-        errors: 'all',
-        onExcessProperty: 'error',
-      })(input)
-
-      if (Result.isFailure(result)) {
-        return yield* failDecode(dedupeIssues([...nameIssues, ...schemaIssues(result.failure)]))
-      }
-
-      if (nameIssues.length > 0) {
-        return yield* failDecode(nameIssues)
-      }
-
-      return new Manifest(result.success)
-    })
+    return Schema.decodeUnknownEffect(ManifestSchema, {
+      errors: 'all',
+      onExcessProperty: 'error',
+    })(input).pipe(
+      Effect.mapBoth({
+        onFailure: toDecodeError,
+        onSuccess: (data) => new Manifest(data),
+      }),
+    )
   }
 
   get hostNames(): ReadonlyArray<string> {

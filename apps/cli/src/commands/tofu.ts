@@ -3,7 +3,8 @@ import * as Argument from 'effect/cli/Argument'
 import * as Command from 'effect/cli/Command'
 import * as Effect from 'effect/Effect'
 
-import { Tofu, TOFU_STAGES } from '#/services/tofu.ts'
+import { TOFU_STAGES } from '#/blueprints/tofu.ts'
+import { TofuService } from '#/services/tofu.ts'
 import { toCliError } from '#/utils/error.ts'
 
 export const tofuCommand = Command.make(
@@ -19,8 +20,8 @@ export const tofuCommand = Command.make(
   },
   ({ args, stage }) =>
     Effect.gen(function* () {
-      const tofu = yield* Tofu
-      yield* tofu.invokeTofu(stage, args)
+      const tofuService = yield* TofuService
+      yield* tofuService.invokeTofu(stage, args)
     }).pipe(Effect.mapError(toCliError)),
 ).pipe(
   Command.withDescription('Run OpenTofu for a stage'),

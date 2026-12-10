@@ -9,7 +9,7 @@ import * as Stream from 'effect/Stream'
 import * as Terminal from 'effect/Terminal'
 import * as TestConsole from 'effect/testing/TestConsole'
 
-import { secretDefinitions, tofuSecretKeys } from '#/blueprints/secret.ts'
+import { secretDefinitions } from '#/blueprints/secret.ts'
 import type { SecretContext, SecretDefinition, SecretKey } from '#/blueprints/secret.ts'
 import { Manifest } from '#/models/manifest.ts'
 import { CommandRunner } from '#/services/command-runner.ts'
@@ -56,14 +56,6 @@ const definitionFor = (key: SecretKey): SecretDefinition =>
 it('gives every definition a non-empty description', () => {
   for (const [key, definition] of Object.entries(secretDefinitions)) {
     expect(definition.description, key).not.toBe('')
-  }
-})
-
-it('defines every key required by an OpenTofu stage', () => {
-  for (const keys of Object.values(tofuSecretKeys)) {
-    for (const key of keys) {
-      expect(Option.isSome(Record.get(secretDefinitions, key)), key).toBe(true)
-    }
   }
 })
 
@@ -195,6 +187,39 @@ it.effect('rejects output that is not a Vaultwarden PHC string', () =>
 
     expect(error._tag).toBe('CommandRunError')
     expect(error.message).not.toContain('not-a-hash')
+  }),
+)
+
+it.effect('re-prompts when the Vaultwarden password is shorter than 8 characters', () =>
+  Effect.gen(function* () {
+    const { host } = yield* loadFixtures()
+    const terminal = yield* scriptedTerminal(['short', 'abc', 'shortabc'])
+    const inputs: string[] = []
+    const runner = makeRunnerRun((_command, _args, options) =>
+      Effect.gen(function* () {
+        const stdin = options?.stdin
+
+        if (stdin === undefined || typeof stdin === 'string') {
+          return yield* Effect.die('expected a stdin stream')
+        }
+
+        const input = yield* (stdin as Stream.Stream<Uint8Array>).pipe(
+          Stream.decodeText,
+          Stream.mkString,
+        )
+        inputs.push(input)
+        return { exitCode: 0, stdout: `${vaultwardenPhc}\n`, stderr: '' }
+      }),
+    )
+    const value = yield* runGenerator(
+      'vaultwarden_admin_token',
+      { kind: 'host', host },
+      terminal,
+      runner,
+    )
+
+    expect(value).toBe(vaultwardenPhc)
+    expect(inputs).toEqual(['shortabc'])
   }),
 )
 

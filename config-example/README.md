@@ -54,11 +54,11 @@ Then replace every placeholder before deploying:
   The keys below are the required contract; the example enables the services
   that read them. `ordo host deploy` discovers host and user keys by evaluating
   the Nix sops declarations, while credential-reading `ordo tofu <stage>`
-  commands use the static `tofuSecretKeys` map in
-  `apps/cli/src/blueprints/secret.ts`. Both generate missing or empty values
-  interactively from the definitions in that file. Non-interactive runs fail
-  with the missing list. A new tofu credential needs a definition there and an
-  entry in `tofuSecretKeys` in the same change.
+  commands use the static `tofuStageDefinitions` map in
+  `apps/cli/src/blueprints/tofu.ts`. Both generate missing or empty values
+  interactively from the definitions in `apps/cli/src/blueprints/secret.ts`.
+  Non-interactive runs fail with the missing list. A new tofu credential needs a
+  definition there and an entry in `tofuStageDefinitions` in the same change.
 
 After editing, render the private tree with:
 

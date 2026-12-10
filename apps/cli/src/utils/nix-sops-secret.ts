@@ -1,13 +1,12 @@
 import * as Array from 'effect/Array'
 import * as Effect from 'effect/Effect'
 import * as Order from 'effect/Order'
-import * as CommandLine from 'effect/process/CommandLine'
 import * as Schema from 'effect/Schema'
 
 import type { Host } from '#/models/host.ts'
-import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
-import type { CommandRunError } from '#/services/command-runner.ts'
-import { Workspace } from '#/services/workspace.ts'
+import { CommandRunner } from '#/services/command-runner.ts'
+import type { CommandExitNonZero, CommandRunError } from '#/services/command-runner.ts'
+import { WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceNotFound } from '#/services/workspace.ts'
 
 /** A sops key required by one secret file, with the file relative to config/secrets. */
@@ -32,7 +31,7 @@ export type SecretRequirementError =
   | WorkspaceNotFound
 
 /** The services sops-key discovery needs from its callers. */
-export type SecretDiscoveryRequirements = Workspace | CommandRunner
+export type SecretDiscoveryRequirements = WorkspaceService | CommandRunner
 
 /** The `nix eval` expression: one entry per sops secret with its effective key and file. */
 const nixSopsSecretsExpression =
@@ -53,10 +52,10 @@ const readRequirements = (
   SecretDiscoveryRequirements
 > =>
   Effect.gen(function* () {
-    const workspace = yield* Workspace
-    const runner = yield* CommandRunner
-    const root = yield* workspace.root
-    const configRoot = yield* workspace.configRoot
+    const workspaceService = yield* WorkspaceService
+    const commandRunner = yield* CommandRunner
+    const root = yield* workspaceService.root
+    const configRoot = yield* workspaceService.configRoot
 
     const args = [
       'eval',
@@ -70,15 +69,7 @@ const readRequirements = (
       nixSopsSecretsExpression,
     ]
 
-    const result = yield* runner.run('nix', args, { cwd: root })
-
-    if (result.exitCode !== 0) {
-      return yield* CommandExitNonZero.make({
-        command: CommandLine.display(['nix', ...args]),
-        exitCode: result.exitCode,
-        stderr: result.stderr,
-      })
-    }
+    const result = yield* commandRunner.run('nix', args, { cwd: root, throwOnExitNonZero: true })
 
     // The expression is ours, so a malformed or non-JSON result is a defect.
     const decoded = yield* Schema.decodeEffect(Schema.fromJsonString(nixSecretListSchema))(

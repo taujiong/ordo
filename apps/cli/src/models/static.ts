@@ -1,6 +1,6 @@
 import * as Schema from 'effect/Schema'
 
-import { DomainSchema, PortSchema, SmtpUserSchema } from '#/utils/common-schemas.ts'
+import { DomainSchema, PortSchema, UserNameSchema } from '#/utils/common-schemas.ts'
 
 export const StaticSchema = Schema.Struct({
   network: Schema.Struct({
@@ -8,7 +8,7 @@ export const StaticSchema = Schema.Struct({
   }),
   smtp: Schema.Struct({
     host: DomainSchema,
-    user: SmtpUserSchema,
+    user: UserNameSchema,
     starttlsPort: PortSchema,
   }),
 })

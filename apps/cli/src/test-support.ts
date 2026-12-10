@@ -7,22 +7,23 @@ import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Option from 'effect/Option'
 import * as Path from 'effect/Path'
-import type * as ChildProcess from 'effect/process/ChildProcess'
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
+import * as CommandLine from 'effect/process/CommandLine'
 import * as Queue from 'effect/Queue'
 import * as Stdio from 'effect/Stdio'
 import * as Terminal from 'effect/Terminal'
 
+import type { TofuStage } from '#/blueprints/tofu.ts'
 import { Manifest } from '#/models/manifest.ts'
 import type { ManifestData } from '#/models/manifest.ts'
-import { CommandRunner } from '#/services/command-runner.ts'
-import type { CommandRunnerApi } from '#/services/command-runner.ts'
+import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
+import type { CommandRunnerApi, CommandRunOptions } from '#/services/command-runner.ts'
 import { ManifestService } from '#/services/manifest.ts'
-import { Secret } from '#/services/secret.ts'
+import { SecretService } from '#/services/secret.ts'
 import type { SecretApi } from '#/services/secret.ts'
-import { Tofu } from '#/services/tofu.ts'
-import type { TofuApi, TofuStage } from '#/services/tofu.ts'
-import { Workspace } from '#/services/workspace.ts'
+import { TofuService } from '#/services/tofu.ts'
+import type { TofuApi } from '#/services/tofu.ts'
+import { WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
 
 const TestTerminal = Terminal.make({
@@ -55,7 +56,7 @@ export const CliTestLayer = Layer.mergeAll(
 export interface RunnerCall {
   readonly command: string
   readonly args: ReadonlyArray<string>
-  readonly options: ChildProcess.CommandOptions | undefined
+  readonly options: CommandRunOptions | undefined
 }
 
 export interface TofuCall {
@@ -64,7 +65,7 @@ export interface TofuCall {
 }
 
 export const makeWorkspace = (root: WorkspaceApi['root']): WorkspaceApi =>
-  Workspace.of({
+  WorkspaceService.of({
     root,
     configRoot: Effect.map(root, (found) => `${found}/config`),
   })
@@ -73,7 +74,22 @@ export const makeRunner = (execute: CommandRunnerApi['execute']) =>
   CommandRunner.of({ execute, run: () => Effect.die('unused') })
 
 export const makeRunnerRun = (run: CommandRunnerApi['run']) =>
-  CommandRunner.of({ execute: () => Effect.die('unused'), run })
+  CommandRunner.of({
+    execute: () => Effect.die('unused'),
+    run: (command, args, options) =>
+      run(command, args, options).pipe(
+        Effect.filterOrFail(
+          (result) => options?.throwOnExitNonZero !== true || result.exitCode === 0,
+          (result) =>
+            CommandExitNonZero.make({
+              command: CommandLine.display([command, ...args]),
+              exitCode: result.exitCode,
+              stdout: result.stdout,
+              stderr: result.stderr,
+            }),
+        ),
+      ),
+  })
 
 export const makeManifest = (data: ManifestData = validManifest) =>
   ManifestService.of({
@@ -84,8 +100,9 @@ export const makeManifest = (data: ManifestData = validManifest) =>
 // oxlint-disable-next-line effecttsgo/missing-pipeable-signature
 export const makeSecret = (
   decrypt: SecretApi['decrypt'],
-  set: SecretApi['set'] = () => Effect.die('Secret.set must not run'),
-) => Secret.of({ decrypt, set })
+  set: SecretApi['set'] = () => Effect.die('SecretService.set must not run'),
+  ensure: SecretApi['ensure'] = () => Effect.void,
+) => SecretService.of({ decrypt, set, ensure })
 
 const enterInput: Terminal.UserInput = {
   input: Option.none(),
@@ -196,7 +213,7 @@ export const validManifest: ManifestData = {
   },
 }
 
-export const makeTofu = (invokeTofu: TofuApi['invokeTofu']) => Tofu.of({ invokeTofu })
+export const makeTofu = (invokeTofu: TofuApi['invokeTofu']) => TofuService.of({ invokeTofu })
 
 export const expectUserError = (error: unknown): void => {
   expect(CliError.isCliError(error)).toBe(true)

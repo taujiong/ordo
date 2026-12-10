@@ -8,9 +8,9 @@ import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
 import { ManifestService } from '#/services/manifest.ts'
 import type { ManifestApi } from '#/services/manifest.ts'
-import { Secret } from '#/services/secret.ts'
-import type { SecretApi } from '#/services/secret.ts'
-import { Workspace } from '#/services/workspace.ts'
+import { SecretService } from '#/services/secret.ts'
+import type { SecretApi, SecretEnsureEntry } from '#/services/secret.ts'
+import { WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
 import {
   CliTestLayer,
@@ -36,14 +36,14 @@ const withCliServices =
     Effect.provideService(
       Effect.provideService(
         Effect.provideService(
-          Effect.provideService(program, Workspace, workspace),
+          Effect.provideService(program, WorkspaceService, workspace),
           CommandRunner,
           runner,
         ),
         ManifestService,
         manifest,
       ),
-      Secret,
+      SecretService,
       secret,
     )
 
@@ -86,6 +86,80 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
           args: ['.#intel-nixos', '--', '--override-input', 'configRoot', 'path:/repo/config'],
           options: { cwd: '/repo' },
         })
+      }),
+    )
+  })
+
+  it.effect('composes discovered host and user requirements for ensure', () => {
+    const calls: RunnerCall[] = []
+    const ensureCalls: Array<ReadonlyArray<SecretEnsureEntry>> = []
+    const runner = CommandRunner.of({
+      execute: (command, args, options) =>
+        Effect.sync(() => {
+          calls.push({ command, args, options })
+        }),
+      run: (command, args, options) =>
+        Effect.sync(() => {
+          calls.push({ command, args, options })
+          const homeManager = (args[3] ?? '').includes('home-manager')
+          const requirement = homeManager
+            ? {
+                key: 'github_authentication_only_token',
+                file: '/nix/store/hash/config/secrets/users/alice.yaml',
+              }
+            : {
+                key: 'smtp_password',
+                file: '/nix/store/hash/config/secrets/hosts/intel-nixos.yaml',
+              }
+          return { exitCode: 0, stdout: JSON.stringify([requirement]), stderr: '' }
+        }),
+    })
+    const secret = makeSecret(
+      () => Effect.die('the secret service must not decrypt'),
+      () => Effect.die('the secret service must not set'),
+      (entries) =>
+        Effect.sync(() => {
+          ensureCalls.push(entries)
+        }),
+    )
+
+    return withCliServices(
+      makeWorkspace(Effect.succeed('/repo')),
+      runner,
+      makeManifest(),
+      secret,
+    )(
+      Effect.gen(function* () {
+        yield* runDeploy(['intel-nixos'])
+
+        expect(ensureCalls).toHaveLength(1)
+        expect(
+          (ensureCalls[0] ?? []).map((entry) => ({
+            file: entry.requirement.file,
+            key: entry.requirement.key,
+            kind: entry.context.kind,
+            name:
+              entry.context.kind === 'host'
+                ? entry.context.host.name
+                : entry.context.kind === 'user'
+                  ? entry.context.user.name
+                  : entry.context.stage,
+          })),
+        ).toEqual([
+          {
+            file: 'hosts/intel-nixos.yaml',
+            key: 'smtp_password',
+            kind: 'host',
+            name: 'intel-nixos',
+          },
+          {
+            file: 'users/alice.yaml',
+            key: 'github_authentication_only_token',
+            kind: 'user',
+            name: 'alice',
+          },
+        ])
+        expect(calls.at(-1)).toMatchObject({ command: 'deploy' })
       }),
     )
   })

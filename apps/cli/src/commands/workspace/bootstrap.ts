@@ -3,9 +3,10 @@ import * as Command from 'effect/cli/Command'
 import * as Flag from 'effect/cli/Flag'
 import * as Effect from 'effect/Effect'
 
+import { TOFU_STAGES } from '#/blueprints/tofu.ts'
 import { CommandRunner } from '#/services/command-runner.ts'
-import { Tofu, TOFU_STAGES } from '#/services/tofu.ts'
-import { Workspace } from '#/services/workspace.ts'
+import { TofuService } from '#/services/tofu.ts'
+import { WorkspaceService } from '#/services/workspace.ts'
 import { toCliError } from '#/utils/error.ts'
 
 const ROLES = ['author', 'guest'] as const
@@ -16,18 +17,18 @@ export const bootstrapCommand = Command.make(
     role: Flag.Literals('role', ROLES).pipe(
       Flag.withDefault('guest'),
       Flag.withDescription(
-        'author initializes the remote backend; guest skips it and only installs providers (default: guest)',
+        'author has full context and access to the repository, its secrets, and its data, and can run every command; guest just cloned the repository with no keys or data and can only use commands that need no credentials (default: guest)',
       ),
     ),
   },
   ({ role }) =>
     Effect.gen(function* () {
-      const workspace = yield* Workspace
-      const runner = yield* CommandRunner
-      const tofu = yield* Tofu
+      const workspaceService = yield* WorkspaceService
+      const commandRunner = yield* CommandRunner
+      const tofuService = yield* TofuService
 
-      const root = yield* workspace.root
-      yield* runner.execute('lefthook', ['install'], {
+      const root = yield* workspaceService.root
+      yield* commandRunner.execute('lefthook', ['install'], {
         cwd: root,
         stdin: 'inherit',
         stdout: 'inherit',
@@ -38,7 +39,7 @@ export const bootstrapCommand = Command.make(
         role === 'author' ? ['init', '-input=false'] : ['init', '-input=false', '-backend=false']
 
       for (const stage of TOFU_STAGES) {
-        yield* tofu.invokeTofu(stage, initArgs)
+        yield* tofuService.invokeTofu(stage, initArgs)
       }
     }).pipe(Effect.mapError(toCliError)),
 ).pipe(
@@ -49,11 +50,13 @@ export const bootstrapCommand = Command.make(
     return [
       {
         command,
-        description: 'Initialize as a guest and skip the remote backend',
+        description:
+          'Initialize as a guest (the default): you just cloned the repository with no keys or data and can only use commands that need no credentials',
       },
       {
         command: `${command} --role author`,
-        description: 'Initialize as the author and configure the remote backend',
+        description:
+          'Initialize as the author: you have full context and access to the repository, its secrets, and its data, and can run every command',
       },
     ]
   }),

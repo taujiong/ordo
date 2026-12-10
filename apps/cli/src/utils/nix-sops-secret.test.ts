@@ -7,7 +7,7 @@ import type { Host } from '#/models/host.ts'
 import { Manifest } from '#/models/manifest.ts'
 import { CommandRunError, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunResult } from '#/services/command-runner.ts'
-import { Workspace } from '#/services/workspace.ts'
+import { WorkspaceService } from '#/services/workspace.ts'
 import { WorkspaceNotFound } from '#/services/workspace.ts'
 import { darwinHost, makeRunnerRun, makeWorkspace, validManifest } from '#/test-support.ts'
 import type { RunnerCall } from '#/test-support.ts'
@@ -40,13 +40,13 @@ const provideRunner =
 const provideWorkspace =
   (root: Effect.Effect<string, WorkspaceNotFound>) =>
   <A, E, R>(program: Effect.Effect<A, E, R>) =>
-    Effect.provideService(program, Workspace, makeWorkspace(root))
+    Effect.provideService(program, WorkspaceService, makeWorkspace(root))
 
 const evaluate = (
   effect: Effect.Effect<
     ReadonlyArray<SecretRequirement>,
     SecretRequirementError,
-    Workspace | CommandRunner
+    WorkspaceService | CommandRunner
   >,
   calls: RunnerCall[],
   stdout: string,
@@ -84,7 +84,7 @@ it.effect('evaluates a NixOS host and normalizes the sops file', () => {
     ])
     expect(calls[0]?.args[7]).toBe('--apply')
     expect(calls[0]?.args[8]).toContain('builtins.attrNames')
-    expect(calls[0]?.options).toEqual({ cwd: '/repo' })
+    expect(calls[0]?.options).toEqual({ cwd: '/repo', throwOnExitNonZero: true })
   })
 })
 
@@ -206,7 +206,7 @@ it.effect('propagates a spawn failure', () => {
         CommandRunner,
         makeRunnerRun(() => Effect.fail(failure)),
       ),
-      Effect.provideService(Workspace, makeWorkspace(Effect.succeed('/repo'))),
+      Effect.provideService(WorkspaceService, makeWorkspace(Effect.succeed('/repo'))),
       Effect.flip,
     )
 
@@ -224,7 +224,7 @@ it.effect('propagates a workspace resolution failure', () => {
         CommandRunner,
         makeRunnerRun(() => Effect.die('unused')),
       ),
-      Effect.provideService(Workspace, makeWorkspace(Effect.fail(failure))),
+      Effect.provideService(WorkspaceService, makeWorkspace(Effect.fail(failure))),
       Effect.flip,
     )
 

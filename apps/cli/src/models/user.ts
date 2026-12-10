@@ -1,11 +1,11 @@
 import * as Schema from 'effect/Schema'
 
-import { EmailSchema, SshPublicKeySchema, UserNameSchema } from '#/utils/common-schemas.ts'
+import { Ed25519SshPublicKeySchema, EmailSchema, UserNameSchema } from '#/utils/common-schemas.ts'
 
 /** The user record stored in `config/manifest.json`. */
 export const UserSchema = Schema.Struct({
   email: EmailSchema,
-  sshPublicKey: SshPublicKeySchema,
+  sshPublicKey: Ed25519SshPublicKeySchema,
   authorizedUsers: Schema.Array(UserNameSchema),
 })
 

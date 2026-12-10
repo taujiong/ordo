@@ -24,33 +24,21 @@ export interface WorkspaceApi {
   readonly configRoot: Effect.Effect<string, WorkspaceNotFound>
 }
 
-export class Workspace extends Context.Service<Workspace, WorkspaceApi>()(
-  '@ordo/cli/services/workspace',
+export class WorkspaceService extends Context.Service<WorkspaceService, WorkspaceApi>()(
+  '@ordo/cli/services/workspace/WorkspaceService',
 ) {}
 
 export const WorkspaceLive = Layer.effect(
-  Workspace,
+  WorkspaceService,
   Effect.gen(function* () {
-    const runner = yield* CommandRunner
+    const commandRunner = yield* CommandRunner
     const path = yield* Path.Path
 
     const resolveRoot = Effect.gen(function* () {
       const from = path.resolve('.')
-      const result = yield* runner
-        .run('git', ['rev-parse', '--show-toplevel'])
+      const result = yield* commandRunner
+        .run('git', ['rev-parse', '--show-toplevel'], { throwOnExitNonZero: true })
         .pipe(Effect.mapError((cause) => WorkspaceNotFound.make({ from, cause })))
-
-      if (result.exitCode !== 0) {
-        const detail = String.trimEnd(result.stderr)
-        return yield* WorkspaceNotFound.make({
-          from,
-          cause: new Error(
-            detail === ''
-              ? `git rev-parse --show-toplevel exited with code ${result.exitCode}`
-              : detail,
-          ),
-        })
-      }
 
       const found = String.trimEnd(result.stdout)
       if (found === '') {
@@ -68,6 +56,6 @@ export const WorkspaceLive = Layer.effect(
 
     const configRoot = yield* Effect.cached(Effect.map(root, (found) => path.join(found, 'config')))
 
-    return Workspace.of({ root, configRoot })
+    return WorkspaceService.of({ root, configRoot })
   }),
 )

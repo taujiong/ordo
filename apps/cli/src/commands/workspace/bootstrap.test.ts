@@ -8,9 +8,9 @@ import * as TestConsole from 'effect/testing/TestConsole'
 import { bootstrapCommand } from '#/commands/workspace/bootstrap.ts'
 import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
-import { Tofu } from '#/services/tofu.ts'
+import { TofuService } from '#/services/tofu.ts'
 import type { TofuApi } from '#/services/tofu.ts'
-import { Workspace, WorkspaceNotFound } from '#/services/workspace.ts'
+import { WorkspaceNotFound, WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
 import {
   CliTestLayer,
@@ -32,11 +32,11 @@ const withCliServices =
   <A, E, R>(program: Effect.Effect<A, E, R>) =>
     Effect.provideService(
       Effect.provideService(
-        Effect.provideService(program, Workspace, workspace),
+        Effect.provideService(program, WorkspaceService, workspace),
         CommandRunner,
         runner,
       ),
-      Tofu,
+      TofuService,
       tofu,
     )
 

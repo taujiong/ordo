@@ -8,15 +8,16 @@ import * as Effect from 'effect/Effect'
 import type * as FileSystem from 'effect/FileSystem'
 import type * as Path from 'effect/Path'
 import * as CommandLine from 'effect/process/CommandLine'
-import * as Record from 'effect/Record'
 import * as Redacted from 'effect/Redacted'
 import * as Stream from 'effect/Stream'
 import * as String from 'effect/String'
 import type * as Terminal from 'effect/Terminal'
 
+import type { TofuStage } from '#/blueprints/tofu.ts'
 import type { Host } from '#/models/host.ts'
 import type { User } from '#/models/user.ts'
-import { CommandExitNonZero, CommandRunError, CommandRunner } from '#/services/command-runner.ts'
+import { CommandRunError, CommandRunner } from '#/services/command-runner.ts'
+import type { CommandExitNonZero } from '#/services/command-runner.ts'
 
 /** The target a secret belongs to, used to make prompt instructions specific. */
 export type SecretContext =
@@ -47,17 +48,11 @@ const targetLabel = (context: SecretContext): string => {
   }
 }
 
-const textEncoder = new TextEncoder()
-
 const requireValue = (value: string): Effect.Effect<string, string> =>
   value.length === 0 ? Effect.fail('A value is required') : Effect.succeed(value)
 
-const validateVaultwardenPassword = (value: string): Effect.Effect<string, string> => {
-  const length = textEncoder.encode(value).length
-  return length >= 8 && length <= 127
-    ? Effect.succeed(value)
-    : Effect.fail('Use a password between 8 and 127 bytes')
-}
+const validateVaultwardenPassword = (value: string): Effect.Effect<string, string> =>
+  value.length >= 8 ? Effect.succeed(value) : Effect.fail('Use a password of at least 8 characters')
 
 const promptSecret = (
   message: string,
@@ -115,18 +110,11 @@ const vaultwardenAdminToken: SecretDefinition = {
       const argon2Args = [salt, '-e', '-id', '-k', '65540', '-t', '3', '-p', '4', '-l', '32']
       const args = ['shell', 'nixpkgs#libargon2', '-c', 'argon2', ...argon2Args]
       const command = CommandLine.display(['nix', ...args])
-      const runner = yield* CommandRunner
-      const result = yield* runner.run('nix', args, {
+      const commandRunner = yield* CommandRunner
+      const result = yield* commandRunner.run('nix', args, {
         stdin: Stream.encodeText(Stream.make(password)),
+        throwOnExitNonZero: true,
       })
-
-      if (result.exitCode !== 0) {
-        return yield* CommandExitNonZero.make({
-          command,
-          exitCode: result.exitCode,
-          stderr: result.stderr,
-        })
-      }
 
       const hash = String.trimEnd(result.stdout)
 
@@ -169,33 +157,3 @@ export const secretDefinitions = {
 
 /** Every sops key with a definition in `secretDefinitions`. */
 export type SecretKey = keyof typeof secretDefinitions
-
-/** The credentials each OpenTofu stage reads from its sops file. */
-export const tofuSecretKeys = {
-  foundation: [
-    'AWS_ACCESS_KEY_ID',
-    'AWS_ENDPOINT_URL_S3',
-    'AWS_SECRET_ACCESS_KEY',
-    'CLOUDFLARE_ACCOUNT_ID',
-    'CLOUDFLARE_API_TOKEN',
-    'SPACESHIP_API_KEY',
-    'SPACESHIP_API_SECRET',
-    'TAILSCALE_OAUTH_CLIENT_ID',
-    'TAILSCALE_OAUTH_CLIENT_SECRET',
-  ],
-  platform: [
-    'AWS_ACCESS_KEY_ID',
-    'AWS_ENDPOINT_URL_S3',
-    'AWS_SECRET_ACCESS_KEY',
-    'CLOUDFLARE_ACCOUNT_ID',
-    'CLOUDFLARE_API_TOKEN',
-    'TAILSCALE_OAUTH_CLIENT_ID',
-    'TAILSCALE_OAUTH_CLIENT_SECRET',
-  ],
-} as const satisfies Readonly<Record<string, ReadonlyArray<SecretKey>>>
-
-/** The OpenTofu stages declared by `tofuSecretKeys`. */
-export type TofuStage = keyof typeof tofuSecretKeys
-
-/** The OpenTofu stages in declaration order. */
-export const TOFU_STAGES: ReadonlyArray<TofuStage> = Record.keys(tofuSecretKeys)

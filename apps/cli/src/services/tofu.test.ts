@@ -1,53 +1,39 @@
 import { expect, it } from '@effect/vitest'
 import * as Effect from 'effect/Effect'
-import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Path from 'effect/Path'
-import * as Stdio from 'effect/Stdio'
-import * as Terminal from 'effect/Terminal'
 
-import { tofuSecretKeys } from '#/blueprints/secret.ts'
+import { TOFU_STAGES, tofuStageDefinitions } from '#/blueprints/tofu.ts'
+import type { TofuStage } from '#/blueprints/tofu.ts'
 import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
-import { Secret, SecretDecryptError } from '#/services/secret.ts'
-import type { SecretApi, SecretDecryptOptions } from '#/services/secret.ts'
-import { Tofu, TofuLive, TOFU_STAGES } from '#/services/tofu.ts'
-import type { TofuStage } from '#/services/tofu.ts'
-import { Workspace, WorkspaceNotFound } from '#/services/workspace.ts'
+import { MissingSecretsError, SecretService } from '#/services/secret.ts'
+import type { SecretApi, SecretDecryptOptions, SecretEnsureEntry } from '#/services/secret.ts'
+import { TofuLive, TofuService } from '#/services/tofu.ts'
+import { WorkspaceNotFound, WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
 import { makeRunner, makeSecret, makeWorkspace } from '#/test-support.ts'
 import type { RunnerCall } from '#/test-support.ts'
 
-const testTerminal = Terminal.make({
-  columns: Effect.succeed(80),
-  rows: Effect.succeed(24),
-  size: Effect.die('unused'),
-  readInput: Effect.die('unused'),
-  readLine: Effect.die('unused'),
-  display: () => Effect.void,
-})
-
 const stageValues = (stage: TofuStage): Readonly<Record<string, string>> =>
-  Object.fromEntries(tofuSecretKeys[stage].map((key) => [key, `value-${key}`]))
+  Object.fromEntries(
+    tofuStageDefinitions[stage].requiredSecrets.map((key) => [key, `value-${key}`]),
+  )
 
-const makeTofuLayer = (
-  workspace: WorkspaceApi,
-  runner: CommandRunnerApi,
-  secret: SecretApi,
-  options: { readonly fileExists?: boolean } = {},
-) =>
+const stageEntries = (stage: TofuStage): ReadonlyArray<SecretEnsureEntry> =>
+  tofuStageDefinitions[stage].requiredSecrets.map((key) => ({
+    requirement: { file: `tofu/${stage}.yaml`, key },
+    context: { kind: 'tofu', stage },
+  }))
+
+const makeTofuLayer = (workspace: WorkspaceApi, runner: CommandRunnerApi, secret: SecretApi) =>
   TofuLive.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.succeed(Workspace, workspace),
+        Layer.succeed(WorkspaceService, workspace),
         Layer.succeed(CommandRunner, runner),
-        Layer.succeed(Secret, secret),
-        FileSystem.layerNoop({
-          exists: () => Effect.succeed(options.fileExists ?? true),
-        }),
+        Layer.succeed(SecretService, secret),
         Path.layer,
-        Layer.succeed(Terminal.Terminal, testTerminal),
-        Stdio.layerTest({ stdinIsTerminal: Effect.succeed(false) }),
       ),
     ),
   )
@@ -58,16 +44,13 @@ const invokeTofu = (
   secret: SecretApi,
   stage: TofuStage,
   args: ReadonlyArray<string>,
-  options: { readonly fileExists?: boolean } = {},
 ) =>
   Effect.gen(function* () {
-    const tofu = yield* Tofu
-    yield* tofu.invokeTofu(stage, args)
+    const tofuService = yield* TofuService
+    yield* tofuService.invokeTofu(stage, args)
   }).pipe(
     // This test layer has no scoped resources, so building it per invocation is safe.
-    Effect.provide(
-      makeTofuLayer(workspace, runner, secret, { fileExists: options.fileExists ?? true }),
-    ),
+    Effect.provide(makeTofuLayer(workspace, runner, secret)),
   )
 
 const recordingRunner = (calls: RunnerCall[]) =>
@@ -80,30 +63,49 @@ const recordingRunner = (calls: RunnerCall[]) =>
 const recordingSecret = (
   stage: TofuStage,
   calls: SecretDecryptOptions[],
-  values: Readonly<Record<string, string>> = stageValues(stage),
+  options: {
+    readonly values?: Readonly<Record<string, string>>
+    readonly missing?: boolean
+    readonly ensureCalls?: Array<ReadonlyArray<SecretEnsureEntry>>
+  } = {},
 ) =>
-  makeSecret((options) =>
-    Effect.sync(() => {
-      calls.push(options)
-      return values
-    }),
+  makeSecret(
+    (decryptOptions) =>
+      Effect.sync(() => {
+        calls.push(decryptOptions)
+        return options.values ?? stageValues(stage)
+      }),
+    () => Effect.die('SecretService.set must not run'),
+    (entries) => {
+      options.ensureCalls?.push(entries)
+
+      return options.missing === true
+        ? Effect.fail(
+            MissingSecretsError.make({
+              items: [{ file: `tofu/${stage}.yaml`, key: 'AWS_ACCESS_KEY_ID' }],
+            }),
+          )
+        : Effect.void
+    },
   )
 
 it('registers the foundation and platform stages', () => {
   expect(TOFU_STAGES).toEqual(['foundation', 'platform'])
 })
 
-it.effect('checks and injects the stage secrets for plan', () => {
+it.effect('ensures and injects the stage secrets for plan', () => {
   const calls: RunnerCall[] = []
   const secretCalls: SecretDecryptOptions[] = []
+  const ensureCalls: Array<ReadonlyArray<SecretEnsureEntry>> = []
   const workspace = makeWorkspace(Effect.succeed('/repo'))
   const runner = recordingRunner(calls)
-  const secret = recordingSecret('foundation', secretCalls)
+  const secret = recordingSecret('foundation', secretCalls, { ensureCalls })
 
   return Effect.gen(function* () {
     yield* invokeTofu(workspace, runner, secret, 'foundation', ['plan'])
 
-    expect(secretCalls).toEqual([{ id: 'tofu/foundation.yaml' }, { id: 'tofu/foundation.yaml' }])
+    expect(ensureCalls).toEqual([stageEntries('foundation')])
+    expect(secretCalls).toEqual([{ id: 'tofu/foundation.yaml' }])
     expect(calls).toHaveLength(1)
     expect(calls[0]).toMatchObject({
       command: 'tofu',
@@ -130,7 +132,7 @@ it.effect('injects the secret file of the invoked stage', () => {
   return Effect.gen(function* () {
     yield* invokeTofu(workspace, runner, secret, 'platform', ['apply'])
 
-    expect(secretCalls).toEqual([{ id: 'tofu/platform.yaml' }, { id: 'tofu/platform.yaml' }])
+    expect(secretCalls).toEqual([{ id: 'tofu/platform.yaml' }])
     expect(calls[0]?.options?.cwd).toBe('/repo/opentofu/platform')
   })
 })
@@ -151,7 +153,7 @@ for (const args of [
     const secret = recordingSecret('foundation', secretCalls)
 
     return Effect.gen(function* () {
-      yield* invokeTofu(workspace, runner, secret, 'foundation', args, { fileExists: false })
+      yield* invokeTofu(workspace, runner, secret, 'foundation', args)
 
       expect(secretCalls).toEqual([])
       expect(calls).toHaveLength(1)
@@ -167,12 +169,12 @@ for (const command of ['apply', 'destroy', 'init', 'state', 'output'] as const) 
     const secretCalls: SecretDecryptOptions[] = []
     const workspace = makeWorkspace(Effect.succeed('/repo'))
     const runner = recordingRunner(calls)
-    const secret = recordingSecret('foundation', secretCalls)
+    const secret = recordingSecret('foundation', secretCalls, { missing: true })
 
     return Effect.gen(function* () {
-      const error = yield* invokeTofu(workspace, runner, secret, 'foundation', [command], {
-        fileExists: false,
-      }).pipe(Effect.flip)
+      const error = yield* invokeTofu(workspace, runner, secret, 'foundation', [command]).pipe(
+        Effect.flip,
+      )
 
       expect(error._tag).toBe('MissingSecretsError')
       expect(secretCalls).toEqual([])
@@ -212,9 +214,8 @@ it.effect('propagates a failed tofu invocation', () => {
 })
 
 it.effect('propagates a failed secret decryption', () => {
-  const failure = SecretDecryptError.make({
-    file: '/repo/config/secrets/tofu/foundation.yaml',
-    config: '/repo/config/.sops.yaml',
+  const failure = CommandExitNonZero.make({
+    command: 'sops --config /repo/config/.sops.yaml decrypt',
     exitCode: 1,
     stderr: 'no identity matched',
   })

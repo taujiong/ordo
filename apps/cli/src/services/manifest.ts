@@ -6,7 +6,7 @@ import * as Path from 'effect/Path'
 import * as Schema from 'effect/Schema'
 
 import { Manifest } from '#/models/manifest.ts'
-import { Workspace } from '#/services/workspace.ts'
+import { WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceNotFound } from '#/services/workspace.ts'
 
 export class ManifestUnreadable extends Schema.TaggedError<ManifestUnreadable, {}>()(
@@ -43,17 +43,17 @@ export class ManifestService extends Context.Service<ManifestService, ManifestAp
 export const ManifestLive = Layer.effect(
   ManifestService,
   Effect.gen(function* () {
-    const workspace = yield* Workspace
-    const fs = yield* FileSystem.FileSystem
+    const workspaceService = yield* WorkspaceService
+    const fileSystem = yield* FileSystem.FileSystem
     const path = yield* Path.Path
 
-    const manifestPath = Effect.map(workspace.configRoot, (configRoot) =>
+    const manifestPath = Effect.map(workspaceService.configRoot, (configRoot) =>
       path.join(configRoot, 'manifest.json'),
     )
 
     const readManifest = Effect.gen(function* () {
       const file = yield* manifestPath
-      const text = yield* fs
+      const text = yield* fileSystem
         .readFileString(file)
         .pipe(Effect.mapError((cause) => ManifestUnreadable.make({ path: file, cause })))
 

@@ -1,5 +1,6 @@
 import * as Effect from 'effect/Effect'
 import type * as Option from 'effect/Option'
+import * as Predicate from 'effect/Predicate'
 import * as Schema from 'effect/Schema'
 import * as SchemaGetter from 'effect/SchemaGetter'
 import type * as SchemaIssue from 'effect/SchemaIssue'
@@ -7,7 +8,7 @@ import type * as SchemaIssue from 'effect/SchemaIssue'
 import type { Manifest } from '#/models/manifest.ts'
 import { DarwinSchema, HomeManagerSchema, NixOSSchema } from '#/models/nix.ts'
 import type { User } from '#/models/user.ts'
-import { AccountNameSchema, EmailSchema, UserNameSchema } from '#/utils/common-schemas.ts'
+import { EmailSchema, UserNameSchema } from '#/utils/common-schemas.ts'
 
 const DARWIN_SYSTEMS = ['aarch64-darwin'] as const
 const LINUX_SYSTEMS = ['aarch64-linux', 'x86_64-linux'] as const
@@ -21,7 +22,7 @@ const SupportedSystemsSchema = Schema.Literals(SUPPORTED_SYSTEMS)
 /** The host's user selection stored in `config/manifest.json`. */
 export const HostUserSpecSchema = Schema.Struct({
   person: UserNameSchema,
-  name: Schema.optional(AccountNameSchema),
+  name: Schema.optional(UserNameSchema),
   email: Schema.optional(EmailSchema),
   nixHomeConfigurations: HomeManagerSchema,
 })
@@ -56,10 +57,7 @@ export type HostData = typeof HostUnionSchema.Type
  * options, whose absent or excess keys would be noise.
  */
 const decodeHost = (input: unknown): Effect.Effect<HostData, SchemaIssue.Issue> => {
-  const system =
-    typeof input === 'object' && input !== null
-      ? (input as Record<string, unknown>)['system']
-      : undefined
+  const system = Predicate.isObject(input) ? input['system'] : undefined
   const options = { errors: 'all', onExcessProperty: 'error' } as const
 
   if (Schema.is(LinuxSystemsSchema)(system)) {

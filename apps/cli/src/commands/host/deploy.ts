@@ -7,9 +7,11 @@ import * as String_ from 'effect/String'
 
 import { CommandRunner } from '#/services/command-runner.ts'
 import { ManifestService } from '#/services/manifest.ts'
-import { Workspace } from '#/services/workspace.ts'
+import { SecretService } from '#/services/secret.ts'
+import type { SecretEnsureEntry } from '#/services/secret.ts'
+import { WorkspaceService } from '#/services/workspace.ts'
 import { makeUserError, toCliError } from '#/utils/error.ts'
-import { ensureHostSecrets } from '#/utils/secret-ensure.ts'
+import { hostSecretRequirements, userSecretRequirements } from '#/utils/nix-sops-secret.ts'
 
 const splitForwardedArgs = (
   args: ReadonlyArray<string>,
@@ -46,16 +48,16 @@ export const deployCommand = Command.make(
         )
       }
 
-      const workspace = yield* Workspace
+      const workspaceService = yield* WorkspaceService
       const manifestService = yield* ManifestService
-      const runner = yield* CommandRunner
+      const commandRunner = yield* CommandRunner
+      const secretService = yield* SecretService
 
-      const root = yield* workspace.root
-      const configRootPath = yield* workspace.configRoot
+      const root = yield* workspaceService.root
+      const configRootPath = yield* workspaceService.configRoot
       const manifest = yield* manifestService.resolveManifest
 
       const resolvedHost = manifest.resolveHost(host)
-
       if (Option.isNone(resolvedHost)) {
         const knownHosts = Array.join(manifest.hostNames, ', ')
         return yield* makeUserError(
@@ -64,14 +66,30 @@ export const deployCommand = Command.make(
       }
 
       const resolvedUser = resolvedHost.value.user
-
       if (Option.isNone(resolvedUser)) {
         return yield* makeUserError(
           `Host '${host}' does not resolve to a user in config/manifest.json.`,
         )
       }
 
-      yield* ensureHostSecrets(resolvedHost.value, resolvedUser.value)
+      const resolvedHostValue = resolvedHost.value
+      const resolvedUserValue = resolvedUser.value
+      const [hostRequirements, userRequirements] = yield* Effect.all(
+        [hostSecretRequirements(resolvedHostValue), userSecretRequirements(resolvedHostValue)],
+        { concurrency: 'unbounded' },
+      )
+      const entries: ReadonlyArray<SecretEnsureEntry> = [
+        ...Array.map(hostRequirements, (requirement) => ({
+          requirement,
+          context: { kind: 'host' as const, host: resolvedHostValue },
+        })),
+        ...Array.map(userRequirements, (requirement) => ({
+          requirement,
+          context: { kind: 'user' as const, user: resolvedUserValue },
+        })),
+      ]
+
+      yield* secretService.ensure(entries)
 
       const forwarded = splitForwardedArgs(args)
       const configRoot = `path:${configRootPath}`
@@ -85,7 +103,7 @@ export const deployCommand = Command.make(
         ...forwarded.nixArgs,
       ]
 
-      yield* runner.execute('deploy', deployArgs, {
+      yield* commandRunner.execute('deploy', deployArgs, {
         cwd: root,
         stdin: 'inherit',
         stdout: 'inherit',

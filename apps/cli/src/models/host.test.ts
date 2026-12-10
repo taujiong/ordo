@@ -89,15 +89,15 @@ it.effect('HostUserSpecSchema accepts account overrides', () =>
   }),
 )
 
-it.effect('HostUserSpecSchema accepts a login name longer than 12 characters', () =>
+it.effect('HostUserSpecSchema rejects a login name longer than 12 characters', () =>
   Effect.gen(function* () {
-    const spec = yield* Schema.decodeEffect(HostUserSpecSchema)({
+    const error = yield* Schema.decodeEffect(HostUserSpecSchema)({
       person: 'alice',
-      name: 'alice-corp',
+      name: 'alice-corporation',
       nixHomeConfigurations: homeConfig(),
-    })
+    }).pipe(Effect.flip)
 
-    expect(spec.name).toBe('alice-corp')
+    expect(error.message).toContain('is not a valid user identifier')
   }),
 )
 

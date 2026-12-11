@@ -1,34 +1,19 @@
 import * as Array from 'effect/Array'
 import * as Effect from 'effect/Effect'
+import * as Option from 'effect/Option'
 import * as Order from 'effect/Order'
 import * as Schema from 'effect/Schema'
 
+import type { SecretLocator } from '#/blueprints/secret.ts'
+import { TOFU_STAGES } from '#/blueprints/tofu.ts'
 import type { Host } from '#/models/host.ts'
 import { CommandRunner } from '#/services/command-runner.ts'
 import type { CommandExitNonZero, CommandRunError } from '#/services/command-runner.ts'
+import type { SecretRequirement } from '#/services/secret.ts'
 import { WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceNotFound } from '#/services/workspace.ts'
 
-/** A sops key required by one secret file, with the file relative to config/secrets. */
-export interface SecretRequirement {
-  readonly file: string
-  readonly key: string
-}
-
-export class SecretRequirementPathError extends Schema.TaggedError<
-  SecretRequirementPathError,
-  {}
->()('SecretRequirementPathError', { file: Schema.String }) {
-  override get message() {
-    return `Cannot resolve the sops secret file '${this.file}': expected a path under secrets/`
-  }
-}
-
-export type SecretRequirementError =
-  | CommandExitNonZero
-  | CommandRunError
-  | SecretRequirementPathError
-  | WorkspaceNotFound
+export type SecretRequirementError = CommandExitNonZero | CommandRunError | WorkspaceNotFound
 
 /** The services sops-key discovery needs from its callers. */
 export type SecretDiscoveryRequirements = WorkspaceService | CommandRunner
@@ -39,10 +24,35 @@ const nixSopsSecretsExpression =
 
 const nixSecretSchema = Schema.Struct({ key: Schema.String, file: Schema.String })
 
-const nixSecretListSchema = Schema.Array(nixSecretSchema)
+type NixSecret = typeof nixSecretSchema.Type
 
-/** The path under `secrets/` that the CLI uses as a workspace-relative secret id. */
-const secretFilePattern = /\/secrets\/(.+)$/
+const parseLocator = (file: string): SecretLocator => {
+  const match = /\/secrets\/(hosts|users|tofu)\/([^/]+)\.yaml$/.exec(file)
+  const kind = match?.[1]
+  const name = match?.[2]
+
+  if (kind === 'hosts' && name !== undefined) {
+    return { kind: 'host', name }
+  }
+
+  if (kind === 'users' && name !== undefined) {
+    return { kind: 'user', name }
+  }
+
+  if (kind === 'tofu' && name !== undefined) {
+    const stage = Array.findFirst(TOFU_STAGES, (candidate) => candidate === name)
+
+    if (Option.isSome(stage)) {
+      return { kind: 'tofu', stage: stage.value }
+    }
+  }
+
+  // The Nix expression renders every sops file from this layout.
+  throw new Error(`Cannot parse a secret locator from '${file}'`)
+}
+
+const locatorKey = (locator: SecretLocator): string =>
+  locator.kind === 'tofu' ? `tofu\u0000${locator.stage}` : `${locator.kind}\u0000${locator.name}`
 
 const readRequirements = (
   attr: string,
@@ -72,28 +82,25 @@ const readRequirements = (
     const result = yield* commandRunner.run('nix', args, { cwd: root, throwOnExitNonZero: true })
 
     // The expression is ours, so a malformed or non-JSON result is a defect.
-    const decoded = yield* Schema.decodeEffect(Schema.fromJsonString(nixSecretListSchema))(
-      result.stdout,
-    ).pipe(Effect.orDie)
+    const decoded: ReadonlyArray<NixSecret> = yield* Schema.decodeEffect(
+      Schema.fromJsonString(nixSecretSchema.pipe(Schema.Array)),
+    )(result.stdout).pipe(Effect.orDie)
 
-    const requirements: Array<SecretRequirement> = []
-
-    for (const secret of decoded) {
-      const suffix = secretFilePattern.exec(secret.file)?.[1]
-
-      if (suffix === undefined) {
-        return yield* SecretRequirementPathError.make({ file: secret.file })
-      }
-
-      requirements.push({ file: suffix, key: secret.key })
-    }
-
+    const requirements = Array.map(decoded, (secret) => ({
+      locator: parseLocator(secret.file),
+      key: secret.key,
+    }))
     const unique = Array.dedupeWith(
       requirements,
-      (left, right) => left.file === right.file && left.key === right.key,
+      (left, right) =>
+        locatorKey(left.locator) === locatorKey(right.locator) && left.key === right.key,
     )
 
-    return Array.sortWith(unique, (item) => `${item.file}\u0000${item.key}`, Order.String)
+    return Array.sortWith(
+      unique,
+      (requirement) => `${locatorKey(requirement.locator)}\u0000${requirement.key}`,
+      Order.String,
+    )
   })
 
 /** Lists the sops keys a host's system configuration requires. */

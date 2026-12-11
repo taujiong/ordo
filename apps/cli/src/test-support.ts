@@ -100,9 +100,8 @@ export const makeManifest = (data: ManifestData = validManifest) =>
 // oxlint-disable-next-line effecttsgo/missing-pipeable-signature
 export const makeSecret = (
   decrypt: SecretApi['decrypt'],
-  set: SecretApi['set'] = () => Effect.die('SecretService.set must not run'),
   ensure: SecretApi['ensure'] = () => Effect.void,
-) => SecretService.of({ decrypt, set, ensure })
+) => SecretService.of({ decrypt, ensure })
 
 const enterInput: Terminal.UserInput = {
   input: Option.none(),

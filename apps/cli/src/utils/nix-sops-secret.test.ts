@@ -7,12 +7,13 @@ import type { Host } from '#/models/host.ts'
 import { Manifest } from '#/models/manifest.ts'
 import { CommandRunError, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunResult } from '#/services/command-runner.ts'
+import type { SecretRequirement } from '#/services/secret.ts'
 import { WorkspaceService } from '#/services/workspace.ts'
 import { WorkspaceNotFound } from '#/services/workspace.ts'
 import { darwinHost, makeRunnerRun, makeWorkspace, validManifest } from '#/test-support.ts'
 import type { RunnerCall } from '#/test-support.ts'
 import { hostSecretRequirements, userSecretRequirements } from '#/utils/nix-sops-secret.ts'
-import type { SecretRequirement, SecretRequirementError } from '#/utils/nix-sops-secret.ts'
+import type { SecretRequirementError } from '#/utils/nix-sops-secret.ts'
 
 interface Fixture {
   readonly host: Host
@@ -57,7 +58,7 @@ const evaluate = (
   return provideWorkspace(Effect.succeed('/repo'))(withRunner)
 }
 
-it.effect('evaluates a NixOS host and normalizes the sops file', () => {
+it.effect('evaluates a NixOS host and parses each sops file into a locator', () => {
   const calls: RunnerCall[] = []
   const stdout = JSON.stringify([
     { key: 'tailscale_auth_key', file: '/repo/config/secrets/hosts/intel-nixos.yaml' },
@@ -69,8 +70,8 @@ it.effect('evaluates a NixOS host and normalizes the sops file', () => {
     const requirements = yield* evaluate(hostSecretRequirements(host), calls, stdout)
 
     expect(requirements).toEqual([
-      { file: 'hosts/intel-nixos.yaml', key: 'smtp_password' },
-      { file: 'hosts/intel-nixos.yaml', key: 'tailscale_auth_key' },
+      { locator: { kind: 'host', name: 'intel-nixos' }, key: 'smtp_password' },
+      { locator: { kind: 'host', name: 'intel-nixos' }, key: 'tailscale_auth_key' },
     ])
     expect(calls[0]?.command).toBe('nix')
     expect(calls[0]?.args.slice(0, 7)).toEqual([
@@ -128,12 +129,14 @@ it.effect('evaluates the resolved home-manager account', () => {
   })
 })
 
-it.effect('deduplicates and sorts requirements by file and key', () => {
+it.effect('parses host, user, and stage locators from their files', () => {
   const calls: RunnerCall[] = []
   const stdout = JSON.stringify([
-    { key: 'b', file: '/repo/config/secrets/hosts/x.yaml' },
-    { key: 'a', file: '/repo/config/secrets/hosts/x.yaml' },
-    { key: 'b', file: '/nix/store/hash-source/secrets/hosts/x.yaml' },
+    { key: 'host-key', file: '/repo/config/secrets/hosts/intel-nixos.yaml' },
+    { key: 'host-key', file: '/nix/store/hash/config/secrets/hosts/intel-nixos.yaml' },
+    { key: 'user-key', file: '/nix/store/hash/config/secrets/users/alice.yaml' },
+    { key: 'platform-key', file: '/repo/config/secrets/tofu/platform.yaml' },
+    { key: 'foundation-key', file: '/repo/config/secrets/tofu/foundation.yaml' },
   ])
 
   return Effect.gen(function* () {
@@ -141,8 +144,29 @@ it.effect('deduplicates and sorts requirements by file and key', () => {
     const requirements = yield* evaluate(hostSecretRequirements(host), calls, stdout)
 
     expect(requirements).toEqual([
-      { file: 'hosts/x.yaml', key: 'a' },
-      { file: 'hosts/x.yaml', key: 'b' },
+      { locator: { kind: 'host', name: 'intel-nixos' }, key: 'host-key' },
+      { locator: { kind: 'tofu', stage: 'foundation' }, key: 'foundation-key' },
+      { locator: { kind: 'tofu', stage: 'platform' }, key: 'platform-key' },
+      { locator: { kind: 'user', name: 'alice' }, key: 'user-key' },
+    ])
+  })
+})
+
+it.effect('deduplicates and sorts requirements', () => {
+  const calls: RunnerCall[] = []
+  const stdout = JSON.stringify([
+    { key: 'b', file: '/repo/config/secrets/hosts/intel-nixos.yaml' },
+    { key: 'a', file: '/repo/config/secrets/hosts/intel-nixos.yaml' },
+    { key: 'b', file: '/nix/store/hash-source/secrets/hosts/intel-nixos.yaml' },
+  ])
+
+  return Effect.gen(function* () {
+    const { host } = yield* load()
+    const requirements = yield* evaluate(hostSecretRequirements(host), calls, stdout)
+
+    expect(requirements).toEqual([
+      { locator: { kind: 'host', name: 'intel-nixos' }, key: 'a' },
+      { locator: { kind: 'host', name: 'intel-nixos' }, key: 'b' },
     ])
   })
 })
@@ -168,18 +192,29 @@ it.effect('fails on a non-zero nix exit', () => {
   })
 })
 
-it.effect('rejects a sops file outside a secrets directory', () => {
+it.effect('dies on a sops file outside the secrets layout', () => {
   const calls: RunnerCall[] = []
   const stdout = JSON.stringify([{ key: 'x', file: '/etc/passwd' }])
 
   return Effect.gen(function* () {
     const { host } = yield* load()
-    const error = yield* evaluate(hostSecretRequirements(host), calls, stdout).pipe(Effect.flip)
+    const exit = yield* evaluate(hostSecretRequirements(host), calls, stdout).pipe(Effect.exit)
 
-    expect(error._tag).toBe('SecretRequirementPathError')
-    if (error._tag !== 'SecretRequirementPathError') return
-    expect(error.file).toBe('/etc/passwd')
-    expect(error.message).toContain('/etc/passwd')
+    expect(Exit.hasDies(exit)).toBe(true)
+    expect(String(exit)).toContain('/etc/passwd')
+  })
+})
+
+it.effect('dies on an unknown tofu stage', () => {
+  const calls: RunnerCall[] = []
+  const stdout = JSON.stringify([{ key: 'x', file: '/repo/config/secrets/tofu/staging.yaml' }])
+
+  return Effect.gen(function* () {
+    const { host } = yield* load()
+    const exit = yield* evaluate(hostSecretRequirements(host), calls, stdout).pipe(Effect.exit)
+
+    expect(Exit.hasDies(exit)).toBe(true)
+    expect(String(exit)).toContain('staging.yaml')
   })
 })
 

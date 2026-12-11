@@ -9,7 +9,7 @@ import type { CommandRunnerApi } from '#/services/command-runner.ts'
 import { ManifestService } from '#/services/manifest.ts'
 import type { ManifestApi } from '#/services/manifest.ts'
 import { SecretService } from '#/services/secret.ts'
-import type { SecretApi, SecretEnsureEntry } from '#/services/secret.ts'
+import type { SecretApi, SecretRequirement } from '#/services/secret.ts'
 import { WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
 import {
@@ -92,7 +92,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
 
   it.effect('composes discovered host and user requirements for ensure', () => {
     const calls: RunnerCall[] = []
-    const ensureCalls: Array<ReadonlyArray<SecretEnsureEntry>> = []
+    const ensureCalls: Array<ReadonlyArray<SecretRequirement>> = []
     const runner = CommandRunner.of({
       execute: (command, args, options) =>
         Effect.sync(() => {
@@ -116,10 +116,9 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
     })
     const secret = makeSecret(
       () => Effect.die('the secret service must not decrypt'),
-      () => Effect.die('the secret service must not set'),
-      (entries) =>
+      (requests) =>
         Effect.sync(() => {
-          ensureCalls.push(entries)
+          ensureCalls.push(requests)
         }),
     )
 
@@ -133,30 +132,11 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
         yield* runDeploy(['intel-nixos'])
 
         expect(ensureCalls).toHaveLength(1)
-        expect(
-          (ensureCalls[0] ?? []).map((entry) => ({
-            file: entry.requirement.file,
-            key: entry.requirement.key,
-            kind: entry.context.kind,
-            name:
-              entry.context.kind === 'host'
-                ? entry.context.host.name
-                : entry.context.kind === 'user'
-                  ? entry.context.user.name
-                  : entry.context.stage,
-          })),
-        ).toEqual([
+        expect(ensureCalls[0]).toEqual([
+          { locator: { kind: 'host', name: 'intel-nixos' }, key: 'smtp_password' },
           {
-            file: 'hosts/intel-nixos.yaml',
-            key: 'smtp_password',
-            kind: 'host',
-            name: 'intel-nixos',
-          },
-          {
-            file: 'users/alice.yaml',
+            locator: { kind: 'user', name: 'alice' },
             key: 'github_authentication_only_token',
-            kind: 'user',
-            name: 'alice',
           },
         ])
         expect(calls.at(-1)).toMatchObject({ command: 'deploy' })

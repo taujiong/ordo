@@ -1,14 +1,16 @@
 import { expect, it } from '@effect/vitest'
+import * as Array from 'effect/Array'
 import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as Path from 'effect/Path'
 
+import type { SecretLocator } from '#/blueprints/secret.ts'
 import { TOFU_STAGES, tofuStageDefinitions } from '#/blueprints/tofu.ts'
 import type { TofuStage } from '#/blueprints/tofu.ts'
 import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
 import { MissingSecretsError, SecretService } from '#/services/secret.ts'
-import type { SecretApi, SecretDecryptOptions, SecretEnsureEntry } from '#/services/secret.ts'
+import type { SecretApi, SecretRequirement } from '#/services/secret.ts'
 import { TofuLive, TofuService } from '#/services/tofu.ts'
 import { WorkspaceNotFound, WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
@@ -20,10 +22,10 @@ const stageValues = (stage: TofuStage): Readonly<Record<string, string>> =>
     tofuStageDefinitions[stage].requiredSecrets.map((key) => [key, `value-${key}`]),
   )
 
-const stageEntries = (stage: TofuStage): ReadonlyArray<SecretEnsureEntry> =>
-  tofuStageDefinitions[stage].requiredSecrets.map((key) => ({
-    requirement: { file: `tofu/${stage}.yaml`, key },
-    context: { kind: 'tofu', stage },
+const stageRequirements = (stage: TofuStage): ReadonlyArray<SecretRequirement> =>
+  Array.map(tofuStageDefinitions[stage].requiredSecrets, (key) => ({
+    locator: { kind: 'tofu', stage },
+    key,
   }))
 
 const makeTofuLayer = (workspace: WorkspaceApi, runner: CommandRunnerApi, secret: SecretApi) =>
@@ -62,22 +64,21 @@ const recordingRunner = (calls: RunnerCall[]) =>
 
 const recordingSecret = (
   stage: TofuStage,
-  calls: SecretDecryptOptions[],
+  calls: SecretLocator[],
   options: {
     readonly values?: Readonly<Record<string, string>>
     readonly missing?: boolean
-    readonly ensureCalls?: Array<ReadonlyArray<SecretEnsureEntry>>
+    readonly ensureCalls?: Array<ReadonlyArray<SecretRequirement>>
   } = {},
 ) =>
   makeSecret(
-    (decryptOptions) =>
+    (locator) =>
       Effect.sync(() => {
-        calls.push(decryptOptions)
+        calls.push(locator)
         return options.values ?? stageValues(stage)
       }),
-    () => Effect.die('SecretService.set must not run'),
-    (entries) => {
-      options.ensureCalls?.push(entries)
+    (requests) => {
+      options.ensureCalls?.push(requests)
 
       return options.missing === true
         ? Effect.fail(
@@ -95,8 +96,8 @@ it('registers the foundation and platform stages', () => {
 
 it.effect('ensures and injects the stage secrets for plan', () => {
   const calls: RunnerCall[] = []
-  const secretCalls: SecretDecryptOptions[] = []
-  const ensureCalls: Array<ReadonlyArray<SecretEnsureEntry>> = []
+  const secretCalls: SecretLocator[] = []
+  const ensureCalls: Array<ReadonlyArray<SecretRequirement>> = []
   const workspace = makeWorkspace(Effect.succeed('/repo'))
   const runner = recordingRunner(calls)
   const secret = recordingSecret('foundation', secretCalls, { ensureCalls })
@@ -104,8 +105,8 @@ it.effect('ensures and injects the stage secrets for plan', () => {
   return Effect.gen(function* () {
     yield* invokeTofu(workspace, runner, secret, 'foundation', ['plan'])
 
-    expect(ensureCalls).toEqual([stageEntries('foundation')])
-    expect(secretCalls).toEqual([{ id: 'tofu/foundation.yaml' }])
+    expect(ensureCalls).toEqual([stageRequirements('foundation')])
+    expect(secretCalls).toEqual([{ kind: 'tofu', stage: 'foundation' }])
     expect(calls).toHaveLength(1)
     expect(calls[0]).toMatchObject({
       command: 'tofu',
@@ -124,7 +125,7 @@ it.effect('ensures and injects the stage secrets for plan', () => {
 
 it.effect('injects the secret file of the invoked stage', () => {
   const calls: RunnerCall[] = []
-  const secretCalls: SecretDecryptOptions[] = []
+  const secretCalls: SecretLocator[] = []
   const workspace = makeWorkspace(Effect.succeed('/repo'))
   const runner = recordingRunner(calls)
   const secret = recordingSecret('platform', secretCalls)
@@ -132,7 +133,7 @@ it.effect('injects the secret file of the invoked stage', () => {
   return Effect.gen(function* () {
     yield* invokeTofu(workspace, runner, secret, 'platform', ['apply'])
 
-    expect(secretCalls).toEqual([{ id: 'tofu/platform.yaml' }])
+    expect(secretCalls).toEqual([{ kind: 'tofu', stage: 'platform' }])
     expect(calls[0]?.options?.cwd).toBe('/repo/opentofu/platform')
   })
 })
@@ -147,7 +148,7 @@ for (const args of [
 ] as const) {
   it.effect(`handles no secrets for "${args.join(' ')}"`, () => {
     const calls: RunnerCall[] = []
-    const secretCalls: SecretDecryptOptions[] = []
+    const secretCalls: SecretLocator[] = []
     const workspace = makeWorkspace(Effect.succeed('/repo'))
     const runner = recordingRunner(calls)
     const secret = recordingSecret('foundation', secretCalls)
@@ -166,7 +167,7 @@ for (const args of [
 for (const command of ['apply', 'destroy', 'init', 'state', 'output'] as const) {
   it.effect(`checks secrets before ${command}`, () => {
     const calls: RunnerCall[] = []
-    const secretCalls: SecretDecryptOptions[] = []
+    const secretCalls: SecretLocator[] = []
     const workspace = makeWorkspace(Effect.succeed('/repo'))
     const runner = recordingRunner(calls)
     const secret = recordingSecret('foundation', secretCalls, { missing: true })

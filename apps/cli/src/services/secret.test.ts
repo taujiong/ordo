@@ -1,5 +1,6 @@
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import { expect, it } from '@effect/vitest'
+import * as Array from 'effect/Array'
 import * as Deferred from 'effect/Deferred'
 import * as Effect from 'effect/Effect'
 import * as Exit from 'effect/Exit'
@@ -13,6 +14,8 @@ import * as Stdio from 'effect/Stdio'
 import * as Stream from 'effect/Stream'
 import * as Terminal from 'effect/Terminal'
 
+import type { SecretLocator } from '#/blueprints/secret.ts'
+import type { TofuStage } from '#/blueprints/tofu.ts'
 import type { Host } from '#/models/host.ts'
 import { Manifest } from '#/models/manifest.ts'
 import type { User } from '#/models/user.ts'
@@ -23,13 +26,13 @@ import type {
   CommandRunResult,
 } from '#/services/command-runner.ts'
 import { SecretLive, SecretService } from '#/services/secret.ts'
-import type { SecretEnsureEntry } from '#/services/secret.ts'
+import type { SecretRequirement } from '#/services/secret.ts'
 import { WorkspaceNotFound, WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
 import { makeRunnerRun, makeWorkspace, scriptedTerminal, validManifest } from '#/test-support.ts'
 import type { RunnerCall } from '#/test-support.ts'
 
-const id = 'tofu/foundation.yaml'
+const foundationLocator: SecretLocator = { kind: 'tofu', stage: 'foundation' }
 const file = '/repo/config/secrets/tofu/foundation.yaml'
 const config = '/repo/config/.sops.yaml'
 const parseReason = 'expected a flat JSON object with string values'
@@ -76,11 +79,11 @@ const provideSecret =
 const decrypt = (
   runner: CommandRunnerApi,
   workspace: WorkspaceApi = makeWorkspace(Effect.succeed('/repo')),
-  secretId: string = id,
+  locator: SecretLocator = foundationLocator,
 ) =>
   Effect.gen(function* () {
     const secretService = yield* SecretService
-    return yield* secretService.decrypt({ id: secretId })
+    return yield* secretService.decrypt(locator)
   }).pipe(provideSecret(runner, workspace, FileSystem.layerNoop({})))
 
 const recordingRunner = (calls: RunnerCall[], result: CommandRunResult) =>
@@ -246,6 +249,24 @@ it.effect('propagates a workspace resolution failure', () => {
   })
 })
 
+for (const locator of [
+  { kind: 'host', name: '../../escape' },
+  { kind: 'user', name: '../../escape' },
+] as const) {
+  it.effect(`dies on a ${locator.kind} locator name that escapes config/secrets`, () => {
+    const runner = makeRunnerRun(() => Effect.die('sops must not run'))
+
+    return Effect.gen(function* () {
+      const exit = yield* decrypt(runner, makeWorkspace(Effect.succeed('/repo')), locator).pipe(
+        Effect.exit,
+      )
+
+      expect(Exit.hasDies(exit)).toBe(true)
+      expect(String(exit)).toContain('../../escape')
+    })
+  })
+}
+
 interface Simulation {
   readonly store: Map<string, Record<string, string>>
   readonly calls: StdinCall[]
@@ -355,24 +376,31 @@ const withSecretWorkspace = <A, E, R>(
     }),
   )
 
-const setValues = (
+const ensureValues = (
   runner: CommandRunnerApi,
   workspace: WorkspaceApi,
-  values: Readonly<Record<string, string>>,
-  secretId: string = id,
+  locator: SecretLocator,
+  keys: ReadonlyArray<string>,
+  inputs: ReadonlyArray<string>,
   fs: Layer.Layer<FileSystem.FileSystem> = NodeFileSystem.layer,
 ) =>
   Effect.gen(function* () {
-    const secretService = yield* SecretService
-    yield* secretService.set({ id: secretId, values })
-  }).pipe(provideSecret(runner, workspace, fs))
+    const terminal = yield* scriptedTerminal(inputs)
+
+    return yield* Effect.gen(function* () {
+      const secretService = yield* SecretService
+      yield* secretService.ensure(Array.map(keys, (key) => ({ locator, key })))
+    }).pipe(provideSecret(runner, workspace, fs, { interactive: true, terminal }))
+  })
 
 const writeValues = (
   runner: CommandRunnerApi,
   root: string,
-  values: Readonly<Record<string, string>>,
-  secretId: string = id,
-) => setValues(runner, makeWorkspace(Effect.succeed(root)), values, secretId)
+  locator: SecretLocator,
+  keys: ReadonlyArray<string>,
+  inputs: ReadonlyArray<string>,
+  fs: Layer.Layer<FileSystem.FileSystem> = NodeFileSystem.layer,
+) => ensureValues(runner, makeWorkspace(Effect.succeed(root)), locator, keys, inputs, fs)
 
 /** Asserts the target content and that no temporary file or directory survives. */
 const expectSecretState = (
@@ -391,16 +419,23 @@ it.effect('decrypts an existing file and re-encrypts the merged values', () =>
   withSecretWorkspace((workspace) =>
     Effect.gen(function* () {
       const simulation = makeSimulation({
-        [workspace.target]: { keep: 'kept', smtp_password: 'old' },
+        [workspace.target]: { keep: 'kept', smtp_password: '' },
       })
       const runner = sopsRunner(simulation)
       const ciphertext = new TextEncoder().encode('AGE-CIPHERTEXT')
       yield* workspace.fs.makeDirectory(workspace.directory, { recursive: true }).pipe(Effect.orDie)
       yield* workspace.fs.writeFile(workspace.target, ciphertext).pipe(Effect.orDie)
 
-      yield* writeValues(runner, workspace.root, { smtp_password: 'hunter2', added: 'new' })
+      yield* writeValues(
+        runner,
+        workspace.root,
+        foundationLocator,
+        ['smtp_password', 'github_authentication_only_token'],
+        ['hunter2', 'gh-token'],
+      )
 
       expect(simulation.calls.map((call) => call.args)).toEqual([
+        ['--config', workspace.config, 'decrypt', '--output-type', 'json', workspace.target],
         ['--config', workspace.config, 'decrypt', '--output-type', 'json', workspace.target],
         [
           '--config',
@@ -413,10 +448,20 @@ it.effect('decrypts an existing file and re-encrypts the merged values', () =>
           '--filename-override',
           workspace.target,
         ],
+        ['--config', workspace.config, 'decrypt', '--output-type', 'json', workspace.target],
       ])
-      expect(simulation.calls.map((call) => call.throwOnExitNonZero)).toEqual([true, true])
-      expect(simulation.calls[1]?.stdin).toBe(
-        JSON.stringify({ added: 'new', keep: 'kept', smtp_password: 'hunter2' }),
+      expect(simulation.calls.map((call) => call.throwOnExitNonZero)).toEqual([
+        true,
+        true,
+        true,
+        true,
+      ])
+      expect(simulation.calls[2]?.stdin).toBe(
+        JSON.stringify({
+          github_authentication_only_token: 'gh-token',
+          keep: 'kept',
+          smtp_password: 'hunter2',
+        }),
       )
 
       yield* expectSecretState(workspace, `CIPHERTEXT:${workspace.target}`)
@@ -432,7 +477,7 @@ it.effect('creates a missing file in one encryption without leftovers', () =>
       const simulation = makeSimulation()
       const runner = sopsRunner(simulation)
 
-      yield* writeValues(runner, workspace.root, { smtp_password: 'hunter2' })
+      yield* writeValues(runner, workspace.root, foundationLocator, ['smtp_password'], ['hunter2'])
 
       expect(simulation.calls).toEqual([
         {
@@ -451,6 +496,19 @@ it.effect('creates a missing file in one encryption without leftovers', () =>
           stdin: JSON.stringify({ smtp_password: 'hunter2' }),
           throwOnExitNonZero: true,
         },
+        {
+          command: 'sops',
+          args: [
+            '--config',
+            workspace.config,
+            'decrypt',
+            '--output-type',
+            'json',
+            workspace.target,
+          ],
+          stdin: '',
+          throwOnExitNonZero: true,
+        },
       ])
       yield* expectSecretState(workspace, `CIPHERTEXT:${workspace.target}`)
       const info = yield* workspace.fs.stat(workspace.target).pipe(Effect.orDie)
@@ -465,21 +523,29 @@ it.effect('writes several values with one sorted encryption for a new file', () 
       const simulation = makeSimulation()
       const runner = sopsRunner(simulation)
 
-      yield* writeValues(runner, workspace.root, { b: 'two', a: 'one' })
+      yield* writeValues(
+        runner,
+        workspace.root,
+        foundationLocator,
+        ['smtp_password', 'github_authentication_only_token'],
+        ['two', 'one'],
+      )
 
       expect(simulation.encrypts).toEqual([workspace.target])
-      expect(simulation.calls[0]?.stdin).toBe(JSON.stringify({ a: 'one', b: 'two' }))
+      expect(simulation.calls[0]?.stdin).toBe(
+        JSON.stringify({ github_authentication_only_token: 'one', smtp_password: 'two' }),
+      )
       yield* expectSecretState(workspace, `CIPHERTEXT:${workspace.target}`)
     }),
   ).pipe(provideNodeServices),
 )
 
-it.effect('does nothing when there are no values to write', () =>
+it.effect('does nothing when no keys are required', () =>
   withSecretWorkspace((workspace) =>
     Effect.gen(function* () {
       const runner = makeRunnerRun(() => Effect.die('sops must not run'))
 
-      yield* writeValues(runner, workspace.root, {})
+      yield* writeValues(runner, workspace.root, foundationLocator, [], [])
 
       const exists = yield* workspace.fs.exists(workspace.directory)
       expect(exists).toBe(false)
@@ -501,9 +567,13 @@ it.effect('reports a failed encryption and removes the temporary file', () =>
       yield* workspace.fs.makeDirectory(workspace.directory, { recursive: true }).pipe(Effect.orDie)
       yield* workspace.fs.writeFileString(workspace.target, 'AGE-CIPHERTEXT').pipe(Effect.orDie)
 
-      const error = yield* writeValues(runner, workspace.root, {
-        smtp_password: 'super-secret',
-      }).pipe(Effect.flip)
+      const error = yield* writeValues(
+        runner,
+        workspace.root,
+        foundationLocator,
+        ['github_authentication_only_token'],
+        ['super-secret'],
+      ).pipe(Effect.flip)
 
       expect(error._tag).toBe('CommandExitNonZero')
       if (error._tag !== 'CommandExitNonZero') return
@@ -528,9 +598,13 @@ it.effect('reports a failed creation without leaking the value or leaving temp f
         }),
       })
 
-      const error = yield* writeValues(runner, workspace.root, {
-        smtp_password: 'super-secret',
-      }).pipe(Effect.flip)
+      const error = yield* writeValues(
+        runner,
+        workspace.root,
+        foundationLocator,
+        ['smtp_password'],
+        ['super-secret'],
+      ).pipe(Effect.flip)
 
       expect(error._tag).toBe('CommandExitNonZero')
       if (error._tag !== 'CommandExitNonZero') return
@@ -551,10 +625,12 @@ it.effect('propagates a workspace failure before writing', () =>
       const fileSystem = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const failure = WorkspaceNotFound.make({ from: root, cause: new Error('boom') })
-      const error = yield* setValues(
+      const error = yield* ensureValues(
         makeRunnerRun(() => Effect.die('sops must not run')),
         makeWorkspace(Effect.fail(failure)),
-        { smtp_password: 'x' },
+        foundationLocator,
+        ['smtp_password'],
+        [],
       ).pipe(Effect.flip)
 
       const exists = yield* fileSystem.exists(path.join(root, 'config'))
@@ -582,11 +658,12 @@ it.effect('removes the temporary file when chmod fails after encryption', () =>
       yield* workspace.fs.makeDirectory(workspace.directory, { recursive: true }).pipe(Effect.orDie)
       yield* workspace.fs.writeFileString(workspace.target, 'AGE-CIPHERTEXT').pipe(Effect.orDie)
 
-      const exit = yield* setValues(
+      const exit = yield* ensureValues(
         runner,
         makeWorkspace(Effect.succeed(workspace.root)),
-        { smtp_password: 'super-secret' },
-        id,
+        foundationLocator,
+        ['github_authentication_only_token'],
+        ['super-secret'],
         failingFileSystem,
       ).pipe(Effect.exit)
 
@@ -619,11 +696,12 @@ it.effect('removes the temporary file when the write is interrupted', () =>
       yield* workspace.fs.makeDirectory(workspace.directory, { recursive: true }).pipe(Effect.orDie)
       yield* workspace.fs.writeFileString(workspace.target, 'AGE-CIPHERTEXT').pipe(Effect.orDie)
 
-      const fiber = yield* setValues(
+      const fiber = yield* ensureValues(
         runner,
         makeWorkspace(Effect.succeed(workspace.root)),
-        { smtp_password: 'hunter2' },
-        id,
+        foundationLocator,
+        ['github_authentication_only_token'],
+        ['hunter2'],
         blockingFileSystem,
       ).pipe(Effect.forkChild)
       yield* Deferred.await(started)
@@ -646,25 +724,21 @@ const HOST_FILE = 'hosts/intel-nixos.yaml'
 const USER_FILE = 'users/alice.yaml'
 const TOFU_FILE = 'tofu/foundation.yaml'
 
-const secretPath = (secretId: string) => `/repo/config/secrets/${secretId}`
+const secretPath = (relativePath: string) => `/repo/config/secrets/${relativePath}`
 
-const hostEntry = (host: Host, secretId: string, key: string): SecretEnsureEntry => ({
-  requirement: { file: secretId, key },
-  context: { kind: 'host', host },
+const hostRequirement = (host: Host, key: string): SecretRequirement => ({
+  locator: { kind: 'host', name: host.name },
+  key,
 })
 
-const userEntry = (user: User, secretId: string, key: string): SecretEnsureEntry => ({
-  requirement: { file: secretId, key },
-  context: { kind: 'user', user },
+const userRequirement = (user: User, key: string): SecretRequirement => ({
+  locator: { kind: 'user', name: user.name },
+  key,
 })
 
-const tofuEntry = (
-  stage: 'foundation' | 'platform',
-  secretId: string,
-  key: string,
-): SecretEnsureEntry => ({
-  requirement: { file: secretId, key },
-  context: { kind: 'tofu', stage },
+const tofuRequirement = (stage: TofuStage, key: string): SecretRequirement => ({
+  locator: { kind: 'tofu', stage },
+  key,
 })
 
 interface MemoryFileSystem {
@@ -727,12 +801,12 @@ const makeEnsureState = (
 
 const runEnsure = (
   state: EnsureState,
-  entries: ReadonlyArray<SecretEnsureEntry>,
+  requirements: ReadonlyArray<SecretRequirement>,
   options: { readonly interactive: boolean; readonly terminal?: Terminal.Terminal },
 ) =>
   Effect.gen(function* () {
     const secretService = yield* SecretService
-    yield* secretService.ensure(entries)
+    yield* secretService.ensure(requirements)
   }).pipe(
     provideSecret(
       state.runner,
@@ -755,9 +829,9 @@ it.effect('reports missing and empty values with descriptions when non-interacti
     const error = yield* runEnsure(
       state,
       [
-        hostEntry(host, HOST_FILE, 'smtp_password'),
-        hostEntry(host, HOST_FILE, 'github_authentication_only_token'),
-        hostEntry(host, HOST_FILE, 'smtp_password'),
+        hostRequirement(host, 'smtp_password'),
+        hostRequirement(host, 'github_authentication_only_token'),
+        hostRequirement(host, 'smtp_password'),
       ],
       { interactive: false },
     ).pipe(Effect.flip)
@@ -786,7 +860,7 @@ it.effect('returns without writing when every required value is present', () =>
       files: [secretPath(HOST_FILE)],
     })
 
-    yield* runEnsure(state, [hostEntry(host, HOST_FILE, 'smtp_password')], {
+    yield* runEnsure(state, [hostRequirement(host, 'smtp_password')], {
       interactive: false,
     })
 
@@ -800,7 +874,7 @@ it.effect('treats an unregistered key as a defect before prompting or writing', 
     const { host } = yield* loadFixtures()
     const state = makeEnsureState()
 
-    const defect = yield* runEnsure(state, [hostEntry(host, HOST_FILE, 'UNKNOWN_KEY')], {
+    const defect = yield* runEnsure(state, [hostRequirement(host, 'UNKNOWN_KEY')], {
       interactive: true,
     }).pipe(Effect.catchDefect(Effect.succeed))
 
@@ -819,7 +893,7 @@ it.effect('generates a missing host secret interactively', () =>
     const state = makeEnsureState()
     const terminal = yield* scriptedTerminal(['hunter2'])
 
-    yield* runEnsure(state, [hostEntry(host, HOST_FILE, 'smtp_password')], {
+    yield* runEnsure(state, [hostRequirement(host, 'smtp_password')], {
       interactive: true,
       terminal,
     })
@@ -840,7 +914,7 @@ it.effect('generates a missing user secret in an existing file', () =>
     })
     const terminal = yield* scriptedTerminal(['gh-token'])
 
-    yield* runEnsure(state, [userEntry(user, USER_FILE, 'github_authentication_only_token')], {
+    yield* runEnsure(state, [userRequirement(user, 'github_authentication_only_token')], {
       interactive: true,
       terminal,
     })
@@ -864,7 +938,7 @@ it.effect('generates a missing stage secret', () =>
     const state = makeEnsureState()
     const terminal = yield* scriptedTerminal(['access-key'])
 
-    yield* runEnsure(state, [tofuEntry('foundation', TOFU_FILE, 'AWS_ACCESS_KEY_ID')], {
+    yield* runEnsure(state, [tofuRequirement('foundation', 'AWS_ACCESS_KEY_ID')], {
       interactive: true,
       terminal,
     })
@@ -882,7 +956,7 @@ it.effect('writes each affected file in file order', () =>
 
     yield* runEnsure(
       state,
-      [hostEntry(host, TOFU_FILE, 'smtp_password'), hostEntry(host, HOST_FILE, 'smtp_password')],
+      [tofuRequirement('foundation', 'smtp_password'), hostRequirement(host, 'smtp_password')],
       { interactive: true, terminal },
     )
 
@@ -901,7 +975,7 @@ it.effect('verifies only the files it wrote', () =>
 
     yield* runEnsure(
       state,
-      [hostEntry(host, HOST_FILE, 'smtp_password'), hostEntry(host, TOFU_FILE, 'smtp_password')],
+      [hostRequirement(host, 'smtp_password'), tofuRequirement('foundation', 'smtp_password')],
       { interactive: true, terminal },
     )
 
@@ -918,7 +992,7 @@ it.effect('generates every value before writing when a prompt is cancelled', () 
 
     const error = yield* runEnsure(
       state,
-      [hostEntry(host, HOST_FILE, 'smtp_password'), hostEntry(host, TOFU_FILE, 'smtp_password')],
+      [hostRequirement(host, 'smtp_password'), tofuRequirement('foundation', 'smtp_password')],
       { interactive: true, terminal },
     ).pipe(Effect.flip)
 
@@ -934,7 +1008,7 @@ it.effect('treats a failed post-write verification as a defect', () =>
     const state = makeEnsureState({ applyWrites: false })
     const terminal = yield* scriptedTerminal(['hunter2'])
 
-    const defect = yield* runEnsure(state, [hostEntry(host, HOST_FILE, 'smtp_password')], {
+    const defect = yield* runEnsure(state, [hostRequirement(host, 'smtp_password')], {
       interactive: true,
       terminal,
     }).pipe(Effect.catchDefect(Effect.succeed))
@@ -962,7 +1036,7 @@ it.effect('propagates a failed secret read', () =>
       }),
     })
 
-    const error = yield* runEnsure({ ...state, runner }, [hostEntry(host, HOST_FILE, 'x')], {
+    const error = yield* runEnsure({ ...state, runner }, [hostRequirement(host, 'x')], {
       interactive: false,
     }).pipe(Effect.flip)
 
@@ -987,7 +1061,7 @@ it.effect('propagates a failed generator command', () =>
 
     const error = yield* runEnsure(
       { ...state, runner },
-      [hostEntry(host, HOST_FILE, 'vaultwarden_admin_token')],
+      [hostRequirement(host, 'vaultwarden_admin_token')],
       { interactive: true, terminal },
     ).pipe(Effect.flip)
 

@@ -9,20 +9,19 @@ import type * as FileSystem from 'effect/FileSystem'
 import type * as Path from 'effect/Path'
 import * as CommandLine from 'effect/process/CommandLine'
 import * as Redacted from 'effect/Redacted'
+import * as Schema from 'effect/Schema'
 import * as Stream from 'effect/Stream'
 import * as String from 'effect/String'
 import type * as Terminal from 'effect/Terminal'
 
 import type { TofuStage } from '#/blueprints/tofu.ts'
-import type { Host } from '#/models/host.ts'
-import type { User } from '#/models/user.ts'
 import { CommandRunError, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandExitNonZero } from '#/services/command-runner.ts'
 
-/** The target a secret belongs to, used to make prompt instructions specific. */
-export type SecretContext =
-  | { readonly kind: 'host'; readonly host: Host }
-  | { readonly kind: 'user'; readonly user: User }
+/** The host, user, or stage a secret belongs to; it also makes prompts specific. */
+export type SecretLocator =
+  | { readonly kind: 'host'; readonly name: string }
+  | { readonly kind: 'user'; readonly name: string }
   | { readonly kind: 'tofu'; readonly stage: TofuStage }
 
 /** Produces one secret value without exposing it in argv, logs, or errors. */
@@ -32,80 +31,89 @@ export type SecretGeneration = Effect.Effect<
   FileSystem.FileSystem | Path.Path | Terminal.Terminal | CommandRunner
 >
 
+/** Produces one value from a definition and its locator. */
+export type SecretGenerator = (
+  secret: Omit<SecretDefinition, 'generator'>,
+  locator: SecretLocator,
+) => SecretGeneration
+
 export interface SecretDefinition {
   readonly description: string
-  readonly generator: (key: string, context: SecretContext) => SecretGeneration
+  /** Whether the prompt hides the typed value. */
+  readonly redact: boolean
+  readonly generator?: SecretGenerator
 }
 
-const targetLabel = (context: SecretContext): string => {
-  switch (context.kind) {
-    case 'host':
-      return `host ${context.host.name}`
-    case 'user':
-      return `user ${context.user.name}`
-    case 'tofu':
-      return `the ${context.stage} stage`
-  }
-}
+type Validator = (value: string) => Effect.Effect<string, string>
 
-const requireValue = (value: string): Effect.Effect<string, string> =>
-  value.length === 0 ? Effect.fail('A value is required') : Effect.succeed(value)
+const validateWith =
+  (schema: Schema.Schema<string>, message: string): Validator =>
+  (value) =>
+    Schema.is(schema)(value) ? Effect.succeed(value) : Effect.fail(message)
 
-const validateVaultwardenPassword = (value: string): Effect.Effect<string, string> =>
-  value.length >= 8 ? Effect.succeed(value) : Effect.fail('Use a password of at least 8 characters')
+const promptValue = (
+  secret: Omit<SecretDefinition, 'generator'>,
+  locator: SecretLocator,
+  validate: Validator,
+): SecretGeneration => {
+  const target =
+    locator.kind === 'host'
+      ? `host ${locator.name}`
+      : locator.kind === 'user'
+        ? `user ${locator.name}`
+        : `the ${locator.stage} stage`
+  const message = `${secret.description} for ${target}`
 
-const promptSecret = (
-  message: string,
-  validate: (value: string) => Effect.Effect<string, string> = requireValue,
-): SecretGeneration =>
-  Prompt.run(Prompt.Password({ message, validate })).pipe(
-    Effect.map((value) => Redacted.value(value)),
+  return Prompt.run(
+    secret.redact
+      ? Prompt.Password({ message, validate }).pipe(Prompt.map(Redacted.value))
+      : Prompt.String({ message, validate }),
   )
+}
 
-const promptText = (message: string): SecretGeneration =>
-  Prompt.run(Prompt.String({ message, validate: requireValue }))
+/** The generator used when a definition does not provide one. */
+// The default generator is a value, not a curried pipeline.
+// oxlint-disable-next-line effecttsgo/missing-pipeable-signature
+export const defaultSecretGenerator: SecretGenerator = (secret, locator) =>
+  promptValue(secret, locator, validateWith(Schema.NonEmptyString, 'A value is required'))
 
-const promptConfirmedSecret = (
-  message: string,
-  validate: (value: string) => Effect.Effect<string, string> = requireValue,
-): SecretGeneration =>
-  Effect.gen(function* () {
-    while (true) {
-      const first = yield* promptSecret(message, validate)
-      const second = yield* promptSecret(`Confirm ${message}`, validate)
+const confirmedSecret =
+  (
+    description?: string,
+    validate: Validator = validateWith(Schema.NonEmptyString, 'A value is required'),
+  ): SecretGenerator =>
+  (secret, locator) =>
+    Effect.gen(function* () {
+      const label = description ?? secret.description
 
-      if (first === second) {
-        return first
+      while (true) {
+        const first = yield* promptValue({ ...secret, description: label }, locator, validate)
+        const second = yield* promptValue(
+          { ...secret, description: `Confirm ${label}` },
+          locator,
+          validate,
+        )
+
+        if (first === second) {
+          return first
+        }
+
+        yield* Console.log('Values did not match; try again.')
       }
+    })
 
-      yield* Console.log('Values did not match; try again.')
-    }
-  })
-
-const promptMessage = (key: string, description: string, context: SecretContext): string =>
-  `${description} (${key}) for ${targetLabel(context)}`
-
-const prompted = (description: string, visible = false): SecretDefinition => ({
-  description,
-  generator: (key, context) => {
-    const message = promptMessage(key, description, context)
-    return visible ? promptText(message) : promptSecret(message)
-  },
-})
-
-/** Vaultwarden's official "bitwarden" Argon2id preset, as a PHC string. */
-const vaultwardenPhcPattern = /^\$argon2id\$v=19\$m=65540,t=3,p=4\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$/
-
-/**
- * Hashes a user-chosen password with the official Argon2id preset. The salt is
- * public and goes in argv; the password only travels over stdin.
- */
 const vaultwardenAdminToken: SecretDefinition = {
   description: 'Vaultwarden admin token (Argon2id PHC hash)',
-  generator: (key, context) =>
+  redact: true,
+  generator: (secret, locator) =>
     Effect.gen(function* () {
-      const message = promptMessage(key, 'Vaultwarden admin password', context)
-      const password = yield* promptConfirmedSecret(message, validateVaultwardenPassword)
+      const password = yield* confirmedSecret(
+        'Vaultwarden admin password',
+        validateWith(
+          Schema.String.check(Schema.isMinLength(8)),
+          'Use a password of at least 8 characters',
+        ),
+      )(secret, locator)
       const salt = randomBytes(32).toString('base64')
       const argon2Args = [salt, '-e', '-id', '-k', '65540', '-t', '3', '-p', '4', '-l', '32']
       const args = ['shell', 'nixpkgs#libargon2', '-c', 'argon2', ...argon2Args]
@@ -118,6 +126,8 @@ const vaultwardenAdminToken: SecretDefinition = {
 
       const hash = String.trimEnd(result.stdout)
 
+      const vaultwardenPhcPattern =
+        /^\$argon2id\$v=19\$m=65540,t=3,p=4\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$/
       if (!vaultwardenPhcPattern.test(hash)) {
         return yield* CommandRunError.make({
           command,
@@ -130,30 +140,33 @@ const vaultwardenAdminToken: SecretDefinition = {
 }
 
 /**
- * How each supported sops key is produced. A new sops key needs an entry here
+ * How each supported secret key is produced. A new key needs an entry here
  * before `ordo host deploy` or `ordo tofu` can generate it.
  */
 export const secretDefinitions = {
   restic_password: {
     description: 'Restic repository password',
-    generator: (key, context) =>
-      promptConfirmedSecret(promptMessage(key, 'Restic repository password', context)),
+    redact: true,
+    generator: confirmedSecret(),
   },
   vaultwarden_admin_token: vaultwardenAdminToken,
-  smtp_password: prompted('SMTP password'),
-  tailscale_auth_key: prompted('Tailscale auth key'),
-  cloudflare_api_token: prompted('Cloudflare API token'),
-  github_authentication_only_token: prompted('GitHub authentication-only token'),
-  AWS_ACCESS_KEY_ID: prompted('AWS access key ID', true),
-  AWS_ENDPOINT_URL_S3: prompted('S3 endpoint URL', true),
-  AWS_SECRET_ACCESS_KEY: prompted('AWS secret access key'),
-  CLOUDFLARE_ACCOUNT_ID: prompted('Cloudflare account ID', true),
-  CLOUDFLARE_API_TOKEN: prompted('Cloudflare API token'),
-  SPACESHIP_API_KEY: prompted('Spaceship API key'),
-  SPACESHIP_API_SECRET: prompted('Spaceship API secret'),
-  TAILSCALE_OAUTH_CLIENT_ID: prompted('Tailscale OAuth client ID', true),
-  TAILSCALE_OAUTH_CLIENT_SECRET: prompted('Tailscale OAuth client secret'),
+  smtp_password: { description: 'SMTP password', redact: true },
+  tailscale_auth_key: { description: 'Tailscale auth key', redact: true },
+  cloudflare_api_token: { description: 'Cloudflare API token', redact: true },
+  github_authentication_only_token: {
+    description: 'GitHub authentication-only token',
+    redact: true,
+  },
+  AWS_ACCESS_KEY_ID: { description: 'AWS access key ID', redact: false },
+  AWS_ENDPOINT_URL_S3: { description: 'S3 endpoint URL', redact: false },
+  AWS_SECRET_ACCESS_KEY: { description: 'AWS secret access key', redact: true },
+  CLOUDFLARE_ACCOUNT_ID: { description: 'Cloudflare account ID', redact: false },
+  CLOUDFLARE_API_TOKEN: { description: 'Cloudflare API token', redact: true },
+  SPACESHIP_API_KEY: { description: 'Spaceship API key', redact: true },
+  SPACESHIP_API_SECRET: { description: 'Spaceship API secret', redact: true },
+  TAILSCALE_OAUTH_CLIENT_ID: { description: 'Tailscale OAuth client ID', redact: false },
+  TAILSCALE_OAUTH_CLIENT_SECRET: { description: 'Tailscale OAuth client secret', redact: true },
 } as const satisfies Readonly<Record<string, SecretDefinition>>
 
-/** Every sops key with a definition in `secretDefinitions`. */
+/** Every secret key with a definition in `secretDefinitions`. */
 export type SecretKey = keyof typeof secretDefinitions

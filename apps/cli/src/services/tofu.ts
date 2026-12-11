@@ -15,9 +15,6 @@ import type { SecretError } from '#/services/secret.ts'
 import { WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceNotFound } from '#/services/workspace.ts'
 
-/** Workspace-relative sops file for a stage; also the id passed to `SecretService`. */
-const stageSecretsId = (stage: TofuStage) => `tofu/${stage}.yaml`
-
 /** Commands that never read credentials from the environment. */
 const credentialFreeCommands = new Set(['validate', 'fmt', 'version'])
 
@@ -55,20 +52,16 @@ export const TofuLive = Layer.effect(
     const invokeTofu = (stage: TofuStage, args: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         const useSecrets = needsCredentials(args)
+        const locator = { kind: 'tofu', stage } as const
 
         if (useSecrets) {
-          const entries = Array.map(tofuStageDefinitions[stage].requiredSecrets, (key) => ({
-            requirement: { file: stageSecretsId(stage), key },
-            context: { kind: 'tofu' as const, stage },
-          }))
-
-          yield* secretService.ensure(entries)
+          yield* secretService.ensure(
+            Array.map(tofuStageDefinitions[stage].requiredSecrets, (key) => ({ locator, key })),
+          )
         }
 
         const root = yield* workspaceService.root
-        const secrets = useSecrets
-          ? yield* secretService.decrypt({ id: stageSecretsId(stage) })
-          : undefined
+        const secrets = useSecrets ? yield* secretService.decrypt(locator) : undefined
 
         yield* commandRunner.execute('tofu', args, {
           cwd: path.join(root, `opentofu/${stage}`),

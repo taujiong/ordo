@@ -8,7 +8,6 @@ import * as String_ from 'effect/String'
 import { CommandRunner } from '#/services/command-runner.ts'
 import { ManifestService } from '#/services/manifest.ts'
 import { SecretService } from '#/services/secret.ts'
-import type { SecretEnsureEntry } from '#/services/secret.ts'
 import { WorkspaceService } from '#/services/workspace.ts'
 import { makeUserError, toCliError } from '#/utils/error.ts'
 import { hostSecretRequirements, userSecretRequirements } from '#/utils/nix-sops-secret.ts'
@@ -73,23 +72,12 @@ export const deployCommand = Command.make(
       }
 
       const resolvedHostValue = resolvedHost.value
-      const resolvedUserValue = resolvedUser.value
       const [hostRequirements, userRequirements] = yield* Effect.all(
         [hostSecretRequirements(resolvedHostValue), userSecretRequirements(resolvedHostValue)],
         { concurrency: 'unbounded' },
       )
-      const entries: ReadonlyArray<SecretEnsureEntry> = [
-        ...Array.map(hostRequirements, (requirement) => ({
-          requirement,
-          context: { kind: 'host' as const, host: resolvedHostValue },
-        })),
-        ...Array.map(userRequirements, (requirement) => ({
-          requirement,
-          context: { kind: 'user' as const, user: resolvedUserValue },
-        })),
-      ]
 
-      yield* secretService.ensure(entries)
+      yield* secretService.ensure([...hostRequirements, ...userRequirements])
 
       const forwarded = splitForwardedArgs(args)
       const configRoot = `path:${configRootPath}`

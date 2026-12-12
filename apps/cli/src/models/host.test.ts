@@ -5,6 +5,7 @@ import * as Schema from 'effect/Schema'
 
 import { Host, HostSchema, HostUserSpecSchema } from '#/models/host.ts'
 import { Manifest } from '#/models/manifest.ts'
+import { User } from '#/models/user.ts'
 import { darwinHost, homeConfig, nixosHost, validManifest } from '#/test-support.ts'
 import { HostNameSchema } from '#/utils/common-schemas.ts'
 
@@ -137,7 +138,8 @@ it.effect('Host exposes its name, platform, and resolved account', () =>
     expect(host.isDarwin).toBe(false)
     expect(host.nixSystemConfigurationAttr).toBe('nixosConfigurations')
     expect(host.accountName).toBe('alice')
-    expect(Option.map(host.user, (user) => user.name)).toEqual(Option.some('alice'))
+    expect(host.user).toBeInstanceOf(User)
+    expect(host.user.name).toBe('alice')
   }),
 )
 
@@ -161,13 +163,5 @@ it.effect('Host reports Darwin and an explicit account-name override', () =>
     expect(host.isDarwin).toBe(true)
     expect(host.nixSystemConfigurationAttr).toBe('darwinConfigurations')
     expect(host.accountName).toBe('alice-corp')
-  }),
-)
-
-it.effect('Host.user is empty when the referenced person is absent', () =>
-  Effect.gen(function* () {
-    const host = yield* resolveHost({ ...validManifest, users: {} })
-
-    expect(Option.isNone(host.user)).toBe(true)
   }),
 )

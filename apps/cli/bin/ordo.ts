@@ -7,6 +7,7 @@ import * as Layer from 'effect/Layer'
 
 import { program } from '#/commands/index.ts'
 import { CommandRunnerLive } from '#/services/command-runner.ts'
+import { HostLive } from '#/services/host.ts'
 import { ManifestLive } from '#/services/manifest.ts'
 import { SecretLive } from '#/services/secret.ts'
 import { TofuLive } from '#/services/tofu.ts'
@@ -21,6 +22,8 @@ const WorkspaceLayer = Layer.provideMerge(
 
 const CoreLayer = Layer.provideMerge(SecretLive, WorkspaceLayer)
 
-const AppLayer = Layer.provideMerge(ManifestLive, Layer.provideMerge(TofuLive, CoreLayer))
+const ManifestLayer = Layer.provideMerge(ManifestLive, Layer.provideMerge(TofuLive, CoreLayer))
+
+const AppLayer = Layer.provideMerge(HostLive, ManifestLayer)
 
 NodeRuntime.runMain(Command.run(program, { version: pkg.version }).pipe(Effect.provide(AppLayer)))

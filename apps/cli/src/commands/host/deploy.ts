@@ -2,11 +2,10 @@ import * as Array from 'effect/Array'
 import * as Argument from 'effect/cli/Argument'
 import * as Command from 'effect/cli/Command'
 import * as Effect from 'effect/Effect'
-import * as Option from 'effect/Option'
 import * as String_ from 'effect/String'
 
 import { CommandRunner } from '#/services/command-runner.ts'
-import { ManifestService } from '#/services/manifest.ts'
+import { HostService } from '#/services/host.ts'
 import { SecretService } from '#/services/secret.ts'
 import { WorkspaceService } from '#/services/workspace.ts'
 import { makeUserError, toCliError } from '#/utils/error.ts'
@@ -30,7 +29,7 @@ export const deployCommand = Command.make(
   'deploy',
   {
     host: Argument.String('host').pipe(
-      Argument.withDescription('Host to deploy; must be a key in config/manifest.json'),
+      Argument.withDescription('Host to deploy; must be a registered host'),
     ),
     args: Argument.String('args').pipe(
       Argument.variadic(),
@@ -48,32 +47,16 @@ export const deployCommand = Command.make(
       }
 
       const workspaceService = yield* WorkspaceService
-      const manifestService = yield* ManifestService
+      const hostService = yield* HostService
       const commandRunner = yield* CommandRunner
       const secretService = yield* SecretService
 
       const root = yield* workspaceService.root
       const configRootPath = yield* workspaceService.configRoot
-      const manifest = yield* manifestService.resolveManifest
+      const resolvedHost = yield* hostService.resolve(host)
 
-      const resolvedHost = manifest.resolveHost(host)
-      if (Option.isNone(resolvedHost)) {
-        const knownHosts = Array.join(manifest.hostNames, ', ')
-        return yield* makeUserError(
-          `Host '${host}' is not in config/manifest.json. Known hosts: ${knownHosts}.`,
-        )
-      }
-
-      const resolvedUser = resolvedHost.value.user
-      if (Option.isNone(resolvedUser)) {
-        return yield* makeUserError(
-          `Host '${host}' does not resolve to a user in config/manifest.json.`,
-        )
-      }
-
-      const resolvedHostValue = resolvedHost.value
       const [hostRequirements, userRequirements] = yield* Effect.all(
-        [hostSecretRequirements(resolvedHostValue), userSecretRequirements(resolvedHostValue)],
+        [hostSecretRequirements(resolvedHost), userSecretRequirements(resolvedHost)],
         { concurrency: 'unbounded' },
       )
 

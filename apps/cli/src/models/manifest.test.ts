@@ -204,6 +204,65 @@ it.effect('rejects an excess property', () =>
   }),
 )
 
+it.effect('rejects a host person that is not a user', () =>
+  Effect.gen(function* () {
+    const error = yield* resolveManifest({
+      ...validData,
+      hosts: { 'intel-nixos': nixosHost('carol') },
+    }).pipe(Effect.flip)
+
+    expect(error.issues).toEqual([
+      { path: 'hosts.intel-nixos.user.person', message: "Unknown user 'carol'" },
+    ])
+  }),
+)
+
+it.effect('rejects an authorized user that is not a user', () =>
+  Effect.gen(function* () {
+    const error = yield* resolveManifest({
+      ...validData,
+      users: {
+        ...validData.users,
+        alice: {
+          email: 'alice@example.com',
+          sshPublicKey: SSH_KEY,
+          authorizedUsers: ['carol'],
+        },
+      },
+    }).pipe(Effect.flip)
+
+    expect(error.issues).toEqual([
+      { path: 'users.alice.authorizedUsers[0]', message: "Unknown user 'carol'" },
+    ])
+  }),
+)
+
+it.effect('collects every reference issue in one error, sorted by name', () =>
+  Effect.gen(function* () {
+    const error = yield* resolveManifest({
+      ...validData,
+      hosts: {
+        'm1-mac': darwinHost('dave'),
+        'intel-nixos': nixosHost('carol'),
+      },
+      users: {
+        ...validData.users,
+        alice: {
+          email: 'alice@example.com',
+          sshPublicKey: SSH_KEY,
+          authorizedUsers: ['erin'],
+        },
+      },
+    }).pipe(Effect.flip)
+
+    expect(error.issues).toEqual([
+      { path: 'hosts.intel-nixos.user.person', message: "Unknown user 'carol'" },
+      { path: 'hosts.m1-mac.user.person', message: "Unknown user 'dave'" },
+      { path: 'users.alice.authorizedUsers[0]', message: "Unknown user 'erin'" },
+    ])
+  }),
+)
+
 it.effect('resolves a host by name', () =>
   Effect.gen(function* () {
     const manifest = yield* resolveManifest()

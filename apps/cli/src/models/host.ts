@@ -1,11 +1,9 @@
 import * as Effect from 'effect/Effect'
-import type * as Option from 'effect/Option'
 import * as Predicate from 'effect/Predicate'
 import * as Schema from 'effect/Schema'
 import * as SchemaGetter from 'effect/SchemaGetter'
 import type * as SchemaIssue from 'effect/SchemaIssue'
 
-import type { Manifest } from '#/models/manifest.ts'
 import { DarwinSchema, HomeManagerSchema, NixOSSchema } from '#/models/nix.ts'
 import type { User } from '#/models/user.ts'
 import { EmailSchema, UserNameSchema } from '#/utils/common-schemas.ts'
@@ -100,14 +98,14 @@ export const HostSchema = Schema.Unknown.pipe(
 
 /** A decoded host. Expose additional fields through getters when a consumer needs them. */
 export class Host {
-  private readonly manifest: Manifest
   private readonly data: HostData
   private readonly nameValue: string
+  private readonly userValue: User
 
-  constructor(manifest: Manifest, data: HostData, name: string) {
-    this.manifest = manifest
-    this.data = data
+  constructor(name: string, data: HostData, user: User) {
     this.nameValue = name
+    this.data = data
+    this.userValue = user
   }
 
   get name(): string {
@@ -128,7 +126,7 @@ export class Host {
     return this.data.user.name ?? this.data.user.person
   }
 
-  get user(): Option.Option<User> {
-    return this.manifest.resolveUser(this.data.user.person)
+  get user(): User {
+    return this.userValue
   }
 }

@@ -6,7 +6,6 @@ import * as Effect from 'effect/Effect'
 import { deployCommand } from '#/commands/host/deploy.ts'
 import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
-import { ManifestService } from '#/services/manifest.ts'
 import type { ManifestApi } from '#/services/manifest.ts'
 import { SecretService } from '#/services/secret.ts'
 import type { SecretApi, SecretRequirement } from '#/services/secret.ts'
@@ -15,11 +14,11 @@ import type { WorkspaceApi } from '#/services/workspace.ts'
 import {
   CliTestLayer,
   expectUserError,
+  makeHostLayer,
   makeManifest,
   makeRunner,
   makeSecret,
   makeWorkspace,
-  validManifest,
 } from '#/test-support.ts'
 import type { RunnerCall } from '#/test-support.ts'
 
@@ -36,12 +35,14 @@ const withCliServices =
     Effect.provideService(
       Effect.provideService(
         Effect.provideService(
-          Effect.provideService(program, WorkspaceService, workspace),
-          CommandRunner,
-          runner,
+          // This test layer has no scoped resources, so building it per invocation is safe.
+          // oxlint-disable-next-line effecttsgo/strict-effect-provide
+          Effect.provide(program, makeHostLayer(manifest)),
+          WorkspaceService,
+          workspace,
         ),
-        ManifestService,
-        manifest,
+        CommandRunner,
+        runner,
       ),
       SecretService,
       secret,
@@ -210,7 +211,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
     )
   })
 
-  it.effect('rejects a host that is missing from the manifest', () => {
+  it.effect('rejects an unregistered host', () => {
     const calls: RunnerCall[] = []
 
     return withCliServices(
@@ -223,26 +224,9 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
 
         expectUserError(error)
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
-          "Host 'sneaky' is not in config/manifest.json. Known hosts: intel-nixos, m1-mac.",
+          "Host 'sneaky' is not registered. Known hosts: intel-nixos, m1-mac.",
         )
         expect(calls).toHaveLength(0)
-      }),
-    )
-  })
-
-  it.effect('rejects a host whose user cannot be resolved', () => {
-    return withCliServices(
-      makeWorkspace(Effect.succeed('/repo')),
-      recordExecute([]),
-      makeManifest({ ...validManifest, users: {} }),
-    )(
-      Effect.gen(function* () {
-        const error = yield* runDeploy(['intel-nixos']).pipe(Effect.flip)
-
-        expectUserError(error)
-        expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
-          "Host 'intel-nixos' does not resolve to a user in config/manifest.json.",
-        )
       }),
     )
   })

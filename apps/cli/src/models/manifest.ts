@@ -36,7 +36,7 @@ export class ManifestDecodeError extends Schema.TaggedError<ManifestDecodeError,
   }
 }
 
-export const ManifestSchema = Schema.Struct({
+const ManifestSchema = Schema.Struct({
   home: HomeSchema,
   static: StaticSchema,
   hosts: Schema.Record(HostNameSchema, HostSchema),
@@ -94,12 +94,49 @@ const toDecodeError = (error: Schema.SchemaError): ManifestDecodeError => {
   })
 }
 
+/** User references that structural decoding cannot see, sorted for deterministic output. */
+const referenceIssues = (data: ManifestData): ReadonlyArray<ManifestIssue> => {
+  const issues: ManifestIssue[] = []
+  const hosts = Array.sortWith(Record.toEntries(data.hosts), ([name]) => name, Order.String)
+  const users = Array.sortWith(Record.toEntries(data.users), ([name]) => name, Order.String)
+
+  for (const [hostName, host] of hosts) {
+    const person = host.user.person
+    if (!Record.has(data.users, person)) {
+      issues.push({
+        path: formatPath(['hosts', hostName, 'user', 'person']),
+        message: `Unknown user '${person}'`,
+      })
+    }
+  }
+
+  for (const [userName, user] of users) {
+    for (const [index, authorized] of user.authorizedUsers.entries()) {
+      if (!Record.has(data.users, authorized)) {
+        issues.push({
+          path: formatPath(['users', userName, 'authorizedUsers', index]),
+          message: `Unknown user '${authorized}'`,
+        })
+      }
+    }
+  }
+
+  return issues
+}
+
 /** Decoded manifest data. Expose additional fields through getters when a consumer needs them. */
 export class Manifest {
-  private readonly data: ManifestData
+  private readonly users: Readonly<Record<string, User>>
+  private readonly hosts: Readonly<Record<string, Host>>
 
   private constructor(data: ManifestData) {
-    this.data = data
+    this.users = Record.map(data.users, (_, name) => new User(name))
+    // Reference validation proved every referenced person is a key of users.
+    this.hosts = Record.map(
+      data.hosts,
+      (host, name) =>
+        new Host(name, host, Option.getOrThrow(Record.get(this.users, host.user.person))),
+    )
   }
 
   static fromUnknown(input: unknown): Effect.Effect<Manifest, ManifestDecodeError> {
@@ -107,22 +144,28 @@ export class Manifest {
       errors: 'all',
       onExcessProperty: 'error',
     })(input).pipe(
-      Effect.mapBoth({
-        onFailure: toDecodeError,
-        onSuccess: (data) => new Manifest(data),
+      Effect.mapError(toDecodeError),
+      Effect.flatMap((data) => {
+        const issues = referenceIssues(data)
+
+        return Array.isReadonlyArrayNonEmpty(issues)
+          ? Effect.fail(ManifestDecodeError.make({ issues }))
+          : Effect.succeed(new Manifest(data))
       }),
     )
   }
 
   get hostNames(): ReadonlyArray<string> {
-    return Array.sort(Record.keys(this.data.hosts), Order.String)
+    return Array.sort(Record.keys(this.hosts), Order.String)
   }
 
+  /** Model-level lookup. The Option is confined to services and tests. */
   resolveHost(name: string): Option.Option<Host> {
-    return Option.map(Record.get(this.data.hosts, name), (host) => new Host(this, host, name))
+    return Record.get(this.hosts, name)
   }
 
+  /** Model-level lookup. The Option is confined to services and tests. */
   resolveUser(name: string): Option.Option<User> {
-    return Option.map(Record.get(this.data.users, name), () => new User(name))
+    return Record.get(this.users, name)
   }
 }

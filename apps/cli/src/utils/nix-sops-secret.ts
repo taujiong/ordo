@@ -1,11 +1,9 @@
 import * as Array from 'effect/Array'
 import * as Effect from 'effect/Effect'
-import * as Option from 'effect/Option'
 import * as Order from 'effect/Order'
 import * as Schema from 'effect/Schema'
 
 import type { SecretLocator } from '#/blueprints/secret.ts'
-import { TOFU_STAGES } from '#/blueprints/tofu.ts'
 import type { Host } from '#/models/host.ts'
 import { CommandRunner } from '#/services/command-runner.ts'
 import type { CommandExitNonZero, CommandRunError } from '#/services/command-runner.ts'
@@ -26,8 +24,11 @@ const nixSecretSchema = Schema.Struct({ key: Schema.String, file: Schema.String 
 
 type NixSecret = typeof nixSecretSchema.Type
 
-const parseLocator = (file: string): SecretLocator => {
-  const match = /\/secrets\/(hosts|users|tofu)\/([^/]+)\.yaml$/.exec(file)
+/** A locator for the host and user sops files that Nix discovery can report. */
+type NixSecretLocator = Exclude<SecretLocator, { kind: 'tofu' }>
+
+const parseLocator = (file: string): NixSecretLocator => {
+  const match = /\/secrets\/(hosts|users)\/([^/]+)\.yaml$/.exec(file)
   const kind = match?.[1]
   const name = match?.[2]
 
@@ -39,20 +40,11 @@ const parseLocator = (file: string): SecretLocator => {
     return { kind: 'user', name }
   }
 
-  if (kind === 'tofu' && name !== undefined) {
-    const stage = Array.findFirst(TOFU_STAGES, (candidate) => candidate === name)
-
-    if (Option.isSome(stage)) {
-      return { kind: 'tofu', stage: stage.value }
-    }
-  }
-
-  // The Nix expression renders every sops file from this layout.
+  // Nix discovery only reads host and user sops files.
   throw new Error(`Cannot parse a secret locator from '${file}'`)
 }
 
-const locatorKey = (locator: SecretLocator): string =>
-  locator.kind === 'tofu' ? `tofu\u0000${locator.stage}` : `${locator.kind}\u0000${locator.name}`
+const locatorKey = (locator: NixSecretLocator): string => `${locator.kind}\u0000${locator.name}`
 
 const readRequirements = (
   attr: string,

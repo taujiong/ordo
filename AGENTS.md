@@ -23,7 +23,13 @@ Read the mapped file before editing; the narrowest file that establishes the pat
 
 ## Config contract
 
-`config/manifest.json` is the source of truth for hosts, users, static settings, and Nix service options. Its schema and decoded model live in `apps/cli/src/models/manifest.ts`; the Nix option schemas live in `apps/cli/src/models/nix.ts`. The CLI reads the manifest to resolve `ordo host deploy` host names and, for deploy, the host and user records it uses to discover sops secrets. It does not validate references or host files.
+`config/manifest.json` is the source of truth for hosts, users, static settings, and Nix
+service options. Its schema and decoded model live in `apps/cli/src/models/manifest.ts`;
+the Nix option schemas live in `apps/cli/src/models/nix.ts`. The CLI reads the manifest to
+resolve `ordo host deploy` host names and, for deploy, the host and user records it uses
+to discover sops secrets. It validates manifest-internal user references at parse time:
+every `hosts.<host>.user.person` and every `users.<user>.authorizedUsers` entry must name
+a `users` key. It does not validate host files.
 
 - `config/hosts/<host>/`: `default.nix` plus what it imports, and the native NixOS or nix-darwin settings that are not manifest data.
 - `config/homes/<person>@<host>.nix`: native home-manager settings for the host's resolved user, such as `home.stateVersion`; mandatory. Home `custom.*` options live in the manifest.

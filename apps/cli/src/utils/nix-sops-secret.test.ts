@@ -129,14 +129,12 @@ it.effect('evaluates the resolved home-manager account', () => {
   })
 })
 
-it.effect('parses host, user, and stage locators from their files', () => {
+it.effect('parses host and user locators from their files', () => {
   const calls: RunnerCall[] = []
   const stdout = JSON.stringify([
     { key: 'host-key', file: '/repo/config/secrets/hosts/intel-nixos.yaml' },
     { key: 'host-key', file: '/nix/store/hash/config/secrets/hosts/intel-nixos.yaml' },
     { key: 'user-key', file: '/nix/store/hash/config/secrets/users/alice.yaml' },
-    { key: 'platform-key', file: '/repo/config/secrets/tofu/platform.yaml' },
-    { key: 'foundation-key', file: '/repo/config/secrets/tofu/foundation.yaml' },
   ])
 
   return Effect.gen(function* () {
@@ -145,8 +143,6 @@ it.effect('parses host, user, and stage locators from their files', () => {
 
     expect(requirements).toEqual([
       { locator: { kind: 'host', name: 'intel-nixos' }, key: 'host-key' },
-      { locator: { kind: 'tofu', stage: 'foundation' }, key: 'foundation-key' },
-      { locator: { kind: 'tofu', stage: 'platform' }, key: 'platform-key' },
       { locator: { kind: 'user', name: 'alice' }, key: 'user-key' },
     ])
   })
@@ -205,7 +201,7 @@ it.effect('dies on a sops file outside the secrets layout', () => {
   })
 })
 
-it.effect('dies on an unknown tofu stage', () => {
+it.effect('dies on a tofu sops file', () => {
   const calls: RunnerCall[] = []
   const stdout = JSON.stringify([{ key: 'x', file: '/repo/config/secrets/tofu/staging.yaml' }])
 

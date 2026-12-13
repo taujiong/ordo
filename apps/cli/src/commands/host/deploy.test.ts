@@ -7,18 +7,18 @@ import { deployCommand } from '#/commands/host/deploy.ts'
 import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
 import type { ManifestApi } from '#/services/manifest.ts'
-import { SecretService } from '#/services/secret.ts'
+import { NixPrepareError, NixService, SopsDiscoveryError } from '#/services/nix.ts'
+import type { NixApi } from '#/services/nix.ts'
+import { SecretAccessError, SecretService } from '#/services/secret.ts'
 import type { SecretApi, SecretRequirement } from '#/services/secret.ts'
-import { WorkspaceService } from '#/services/workspace.ts'
-import type { WorkspaceApi } from '#/services/workspace.ts'
 import {
   CliTestLayer,
   expectUserError,
   makeHostLayer,
   makeManifest,
+  makeNix,
   makeRunner,
   makeSecret,
-  makeWorkspace,
 } from '#/test-support.ts'
 import type { RunnerCall } from '#/test-support.ts'
 
@@ -26,9 +26,9 @@ const runDeploy = Command.runWith(deployCommand, { version: '0.1.0' })
 
 const withCliServices =
   (
-    workspace: WorkspaceApi,
     runner: CommandRunnerApi,
     manifest: ManifestApi,
+    nix: NixApi = makeNix(),
     secret: SecretApi = makeSecret(() => Effect.die('the secret service must not run')),
   ) =>
   <A, E, R>(program: Effect.Effect<A, E, R>) =>
@@ -38,11 +38,11 @@ const withCliServices =
           // This test layer has no scoped resources, so building it per invocation is safe.
           // oxlint-disable-next-line effecttsgo/strict-effect-provide
           Effect.provide(program, makeHostLayer(manifest)),
-          WorkspaceService,
-          workspace,
+          CommandRunner,
+          runner,
         ),
-        CommandRunner,
-        runner,
+        NixService,
+        nix,
       ),
       SecretService,
       secret,
@@ -55,103 +55,115 @@ const recordExecute = (calls: RunnerCall[]): CommandRunnerApi =>
     }),
   )
 
-/** Records the deploy execution and answers the two Nix discovery calls with no secrets. */
-const recordExecuteAndDiscovery = (calls: RunnerCall[]): CommandRunnerApi =>
-  CommandRunner.of({
-    execute: (command, args, options) =>
-      Effect.sync(() => {
-        calls.push({ command, args, options })
-      }),
-    run: (command, args, options) =>
-      Effect.sync(() => {
-        calls.push({ command, args, options })
-        return { exitCode: 0, stdout: '[]', stderr: '' }
-      }),
-  })
-
 it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
-  it.effect('checks secrets before deploying the named host', () => {
-    const calls: RunnerCall[] = []
-
-    return withCliServices(
-      makeWorkspace(Effect.succeed('/repo')),
-      recordExecuteAndDiscovery(calls),
-      makeManifest(),
-    )(
-      Effect.gen(function* () {
-        yield* runDeploy(['intel-nixos'])
-
-        expect(calls.map((call) => call.command)).toEqual(['nix', 'nix', 'deploy'])
-        expect(calls[2]).toMatchObject({
-          command: 'deploy',
-          args: ['.#intel-nixos', '--', '--override-input', 'configRoot', 'path:/repo/config'],
-          options: { cwd: '/repo' },
-        })
-      }),
-    )
-  })
-
-  it.effect('composes discovered host and user requirements for ensure', () => {
-    const calls: RunnerCall[] = []
+  it.effect('discovers secrets, ensures them, prepares the tree, then deploys', () => {
+    const events: string[] = []
+    const discoveryCalls: Array<{ readonly host: string }> = []
     const ensureCalls: Array<ReadonlyArray<SecretRequirement>> = []
-    const runner = CommandRunner.of({
-      execute: (command, args, options) =>
+    const deployCalls: RunnerCall[] = []
+    const hostRequirement: SecretRequirement = {
+      locator: { kind: 'host', name: 'intel-nixos' },
+      key: 'smtp_password',
+    }
+    const userRequirement: SecretRequirement = {
+      locator: { kind: 'user', name: 'alice' },
+      key: 'github_authentication_only_token',
+    }
+    const nix = makeNix(
+      Effect.sync(() => {
+        events.push('prepare')
+        return '/prepared'
+      }),
+      (host) =>
         Effect.sync(() => {
-          calls.push({ command, args, options })
+          events.push('getSopsSecrets')
+          discoveryCalls.push({ host: host.name })
+          return { host: [hostRequirement], user: [userRequirement] }
         }),
-      run: (command, args, options) =>
-        Effect.sync(() => {
-          calls.push({ command, args, options })
-          const homeManager = (args[3] ?? '').includes('home-manager')
-          const requirement = homeManager
-            ? {
-                key: 'github_authentication_only_token',
-                file: '/nix/store/hash/config/secrets/users/alice.yaml',
-              }
-            : {
-                key: 'smtp_password',
-                file: '/nix/store/hash/config/secrets/hosts/intel-nixos.yaml',
-              }
-          return { exitCode: 0, stdout: JSON.stringify([requirement]), stderr: '' }
-        }),
-    })
+    )
     const secret = makeSecret(
       () => Effect.die('the secret service must not decrypt'),
-      (requests) =>
+      (requirements) =>
         Effect.sync(() => {
-          ensureCalls.push(requests)
+          events.push('ensure')
+          ensureCalls.push(requirements)
         }),
+    )
+    const runner = makeRunner((command, args, options) =>
+      Effect.sync(() => {
+        events.push('deploy')
+        deployCalls.push({ command, args, options })
+      }),
     )
 
     return withCliServices(
-      makeWorkspace(Effect.succeed('/repo')),
       runner,
       makeManifest(),
+      nix,
       secret,
     )(
       Effect.gen(function* () {
         yield* runDeploy(['intel-nixos'])
 
-        expect(ensureCalls).toHaveLength(1)
-        expect(ensureCalls[0]).toEqual([
-          { locator: { kind: 'host', name: 'intel-nixos' }, key: 'smtp_password' },
-          {
-            locator: { kind: 'user', name: 'alice' },
-            key: 'github_authentication_only_token',
+        expect(events).toEqual(['getSopsSecrets', 'ensure', 'prepare', 'deploy'])
+        expect(discoveryCalls).toEqual([{ host: 'intel-nixos' }])
+        expect(ensureCalls).toEqual([[hostRequirement, userRequirement]])
+        expect(deployCalls).toHaveLength(1)
+        expect(deployCalls[0]).toMatchObject({
+          command: 'deploy',
+          args: ['.#intel-nixos'],
+          options: {
+            cwd: '/prepared',
+            stdin: 'inherit',
+            stdout: 'inherit',
+            stderr: 'inherit',
           },
-        ])
-        expect(calls.at(-1)).toMatchObject({ command: 'deploy' })
+        })
+        expect(deployCalls[0]?.args).not.toContain('--override-input')
+      }),
+    )
+  })
+
+  it.effect('forwards deploy-rs flags without a nix separator', () => {
+    const calls: RunnerCall[] = []
+
+    return withCliServices(
+      recordExecute(calls),
+      makeManifest(),
+    )(
+      Effect.gen(function* () {
+        yield* runDeploy(['intel-nixos', '--', '--dry-activate'])
+
+        expect(calls[0]?.args).toEqual(['.#intel-nixos', '--dry-activate'])
+      }),
+    )
+  })
+
+  it.effect('separates nix build arguments with a trailing separator', () => {
+    const calls: RunnerCall[] = []
+
+    return withCliServices(
+      recordExecute(calls),
+      makeManifest(),
+    )(
+      Effect.gen(function* () {
+        yield* runDeploy(['intel-nixos', '--', '--', '--impure'])
+
+        expect(calls[0]?.args).toEqual(['.#intel-nixos', '--', '--impure'])
       }),
     )
   })
 
   it.effect('rejects forwarded arguments without a host', () => {
     const calls: RunnerCall[] = []
+    const nix = makeNix(Effect.die('prepare must not run'), () =>
+      Effect.die('discovery must not run'),
+    )
 
     return withCliServices(
-      makeWorkspace(Effect.succeed('/repo')),
       recordExecute(calls),
       makeManifest(),
+      nix,
     )(
       Effect.gen(function* () {
         const error = yield* runDeploy(['--', '--dry-activate']).pipe(Effect.flip)
@@ -165,59 +177,16 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
     )
   })
 
-  it.effect('forwards deploy-rs flags before the injected nix override', () => {
+  it.effect('rejects an unregistered host before discovering secrets', () => {
     const calls: RunnerCall[] = []
-
-    return withCliServices(
-      makeWorkspace(Effect.succeed('/repo')),
-      recordExecuteAndDiscovery(calls),
-      makeManifest(),
-    )(
-      Effect.gen(function* () {
-        yield* runDeploy(['intel-nixos', '--', '--dry-activate'])
-
-        expect(calls.find((call) => call.command === 'deploy')?.args).toEqual([
-          '.#intel-nixos',
-          '--dry-activate',
-          '--',
-          '--override-input',
-          'configRoot',
-          'path:/repo/config',
-        ])
-      }),
+    const nix = makeNix(Effect.die('prepare must not run'), () =>
+      Effect.die('discovery must not run'),
     )
-  })
-
-  it.effect('forwards nix build arguments after the injected override', () => {
-    const calls: RunnerCall[] = []
 
     return withCliServices(
-      makeWorkspace(Effect.succeed('/repo')),
-      recordExecuteAndDiscovery(calls),
-      makeManifest(),
-    )(
-      Effect.gen(function* () {
-        yield* runDeploy(['intel-nixos', '--', '--', '--impure'])
-
-        expect(calls.find((call) => call.command === 'deploy')?.args).toEqual([
-          '.#intel-nixos',
-          '--',
-          '--override-input',
-          'configRoot',
-          'path:/repo/config',
-          '--impure',
-        ])
-      }),
-    )
-  })
-
-  it.effect('rejects an unregistered host', () => {
-    const calls: RunnerCall[] = []
-
-    return withCliServices(
-      makeWorkspace(Effect.succeed('/repo')),
       recordExecute(calls),
       makeManifest(),
+      nix,
     )(
       Effect.gen(function* () {
         const error = yield* runDeploy(['sneaky']).pipe(Effect.flip)
@@ -225,6 +194,100 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
         expectUserError(error)
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
           "Host 'sneaky' is not registered. Known hosts: intel-nixos, m1-mac.",
+        )
+        expect(calls).toHaveLength(0)
+      }),
+    )
+  })
+
+  it.effect('does not deploy when ensuring secrets fails', () => {
+    const calls: RunnerCall[] = []
+    const failure = SecretAccessError.make({
+      file: 'hosts/intel-nixos.yaml',
+      cause: CommandExitNonZero.make({ command: 'sops', exitCode: 1 }),
+    })
+    const secret = makeSecret(
+      () => Effect.die('the secret service must not decrypt'),
+      () => Effect.fail(failure),
+    )
+
+    return withCliServices(
+      recordExecute(calls),
+      makeManifest(),
+      makeNix(),
+      secret,
+    )(
+      Effect.gen(function* () {
+        const error = yield* runDeploy(['intel-nixos']).pipe(Effect.flip)
+
+        expectUserError(error)
+        expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
+          'Failed to access the sops secrets in hosts/intel-nixos.yaml',
+        )
+        expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
+          'Command (sops) exited with code 1',
+        )
+        expect(calls).toHaveLength(0)
+      }),
+    )
+  })
+
+  it.effect('does not ensure or prepare when secret discovery fails', () => {
+    const calls: RunnerCall[] = []
+    const events: string[] = []
+    const nix = makeNix(
+      Effect.sync(() => {
+        events.push('prepare')
+        return '/prepared'
+      }),
+      () =>
+        Effect.fail(
+          SopsDiscoveryError.make({
+            host: 'intel-nixos',
+            cause: new Error('discovery failed'),
+          }),
+        ),
+    )
+    const secret = makeSecret(
+      () => Effect.die('the secret service must not decrypt'),
+      () =>
+        Effect.sync(() => {
+          events.push('ensure')
+        }),
+    )
+
+    return withCliServices(
+      recordExecute(calls),
+      makeManifest(),
+      nix,
+      secret,
+    )(
+      Effect.gen(function* () {
+        const error = yield* runDeploy(['intel-nixos']).pipe(Effect.flip)
+
+        expectUserError(error)
+        expect(events).toEqual([])
+        expect(calls).toHaveLength(0)
+      }),
+    )
+  })
+
+  it.effect('renders a failed prepare as a UserError without deploying', () => {
+    const calls: RunnerCall[] = []
+    const failure = NixPrepareError.make({ cause: new Error('boom') })
+    const nix = makeNix(failure.pipe(Effect.fail))
+
+    return withCliServices(
+      recordExecute(calls),
+      makeManifest(),
+      nix,
+    )(
+      Effect.gen(function* () {
+        const error = yield* runDeploy(['intel-nixos']).pipe(Effect.flip)
+
+        expectUserError(error)
+        expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
+          'The Nix deployment tree could not be prepared',
         )
         expect(calls).toHaveLength(0)
       }),
@@ -239,7 +302,6 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
     })
 
     return withCliServices(
-      makeWorkspace(Effect.succeed('/repo')),
       runner,
       makeManifest(),
     )(

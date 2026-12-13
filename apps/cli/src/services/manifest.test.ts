@@ -10,14 +10,13 @@ import * as Schema from 'effect/Schema'
 
 import type { ManifestData } from '#/models/manifest.ts'
 import { ManifestService, ManifestLive } from '#/services/manifest.ts'
-import type { ManifestInvalid, ManifestUnreadable } from '#/services/manifest.ts'
-import { WorkspaceService } from '#/services/workspace.ts'
-import type { WorkspaceNotFound } from '#/services/workspace.ts'
+import type { ManifestError, ManifestInvalid } from '#/services/manifest.ts'
+import { WorkspaceNotFound, WorkspaceService } from '#/services/workspace.ts'
 import { makeWorkspace, nixosHost, validManifest } from '#/test-support.ts'
 
 const MANIFEST_PATH = '/repo/config/manifest.json'
 
-type ManifestReadError = WorkspaceNotFound | ManifestUnreadable | ManifestInvalid
+type ManifestReadError = ManifestError
 
 type ReadFileString = (path: string) => Effect.Effect<string, PlatformError.PlatformError>
 
@@ -218,5 +217,30 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
       expect(error._tag).toBe('ManifestUnreadable')
       expect(error.message).toContain('Failed to read the manifest')
     }),
+  )
+})
+
+it.effect('wraps a workspace resolution failure', () => {
+  const failure = WorkspaceNotFound.make({ from: '/repo', cause: new Error('boom') })
+  const workspace = WorkspaceService.of({
+    root: Effect.fail(failure),
+    configRoot: Effect.fail(failure),
+  })
+  const base = Layer.mergeAll(Path.layer, Layer.succeed(WorkspaceService, workspace), HarnessLive)
+  const layer = Layer.provideMerge(ManifestLive, Layer.provideMerge(FileSystemLive, base))
+
+  return Effect.gen(function* () {
+    const manifestService = yield* ManifestService
+    const error = yield* manifestService.resolveManifest.pipe(Effect.flip)
+
+    expect(error._tag).toBe('ManifestNotFound')
+    if (error._tag !== 'ManifestNotFound') return
+    expect(error.cause).toBe(failure)
+    expect(error.message).toContain('Failed to locate the manifest')
+    expect(error.message).toContain('boom')
+  }).pipe(
+    // This test layer has no scoped resources, so building it per test is safe.
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide
+    Effect.provide(layer),
   )
 })

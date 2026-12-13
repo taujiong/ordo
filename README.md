@@ -13,7 +13,7 @@ Ordo is an agent-driven, declarative build system for a personal homelab:
 - **Single source of truth.** `config/manifest.json` defines hosts, users, static settings, and Nix service options once and drives Nix, OpenTofu, and the `ordo` CLI.
 - **Agent driven.** The repository documents its own conventions in its `AGENTS.md` files, and `ordo` gives an agent a thin, scriptable interface to Nix and OpenTofu.
 - **Declarative.** Desired state lives in `config/` and `opentofu/`; commands converge the machines to it instead of mutating them by hand.
-- **Reproducible.** A Nix flake and a pnpm workspace pin the toolchain through lockfiles; with the same `config/` inputs, the same repository renders the same environment.
+- **Reproducible.** Nix flakes and a pnpm workspace pin the toolchain through lockfiles; with the same `config/` inputs, the same repository renders the same environment.
 - **Starting point included.** `config-example/` is a tracked, sanitized configuration with two hosts, two users, and placeholder secrets.
 
 ## Quick Start
@@ -23,7 +23,10 @@ Ordo is an agent-driven, declarative build system for a personal homelab:
 - [Nix](https://nix.dev/install-nix) with [flakes](https://nix.dev/concepts/flakes) enabled.
 - [direnv](https://direnv.net/).
 - One of the supported systems: `aarch64-darwin`, `aarch64-linux`, or `x86_64-linux`.
-- A `config/` tree at `./config` is optional for flake evaluation and guest bootstrap. Copy `config-example/` for a new workspace, or restore your private tree, when you are ready to validate or deploy. Git ignores it; the flake default is the example, and `ordo` injects `config/` with `--override-input`.
+- `config/` is optional for the dev shell and guest bootstrap. The deployment flake is
+  `nix/flake.nix`; pass `--override-input configRoot path:$PWD/config` (or `config-example`)
+  when you evaluate it directly. `ordo host deploy` prepares a temporary tree from the private
+  `config/`, so it never needs an override.
 
 The devShell provides the rest of the toolchain; use it rather than installing those tools separately.
 
@@ -43,13 +46,28 @@ pnpm bootstrap
 
 A **guest** starts from the tracked example; an **author** restores the private `config/` tree and initializes the remote OpenTofu backend.
 
-`config-example/` is the tracked, sanitized contract sample: two hosts (`intel-nixos`, `m1-mac`), two users (`alice`, `bob`), one optional Traefik route, and placeholder secrets. It is the flake default and a contract change must update it in the same change. Every Nix service option is explicit in the manifest: the manifest schema has no defaults, so each host lists its full surface.
+`config-example/` is the tracked, sanitized contract sample: two hosts (`intel-nixos`,
+`m1-mac`), two users (`alice`, `bob`), one optional Traefik route, and placeholder secrets. It
+is a valid `configRoot` input for the deployment flake, and a contract change must update it
+in the same change. Every Nix service option is explicit in the manifest: the manifest schema
+has no defaults, so each host lists its full surface.
 
 To start as a guest, copy it once before `config/` exists, then replace the domain, host names, users, SSH keys, age recipients, hardware placeholder, and every secret file. An author skips the copy and keeps the private tree. If you rename a host or user, rename the matching `hosts/<host>/`, `homes/<person>@<host>.nix`, `secrets/hosts/<host>.yaml`, `secrets/users/<person>.yaml`, and `.sops.yaml` creation rule too. The required secret keys are listed in `config-example/README.md`.
 
-Render the private tree with `nix flake check --all-systems --no-build --override-input configRoot path:$PWD/config`, and decrypt at least one sops file when you have the matching identity to prove the recipients work. `ordo host deploy <host>` checks that the host is registered, ensures the host and user sops secrets by decrypting their files locally and generating missing values interactively, then runs deploy-rs with the `configRoot` override. The check needs a local sops identity that decrypts both files, so a fresh machine needs the age key before its first deploy.
+Validate the private tree by evaluating each host's drvPath, for example:
+`nix eval --raw path:$PWD/nix#nixosConfigurations.<host>.config.system.build.toplevel.drvPath`
+with `--override-input configRoot path:$PWD/config`. Use `darwinConfigurations` for a Darwin
+host, and decrypt at least one sops file when you have the matching identity to prove the
+recipients work. `ordo host deploy <host>` checks that the host is registered, discovers and
+ensures the host and user sops secrets by decrypting their files locally and generating
+missing values interactively, then prepares a temporary flake tree with `config/` at
+`./config` and runs deploy-rs there. The check needs a local sops identity that decrypts both
+files, so a fresh machine needs the age key before its first deploy.
 
-Never commit `config/`, and never put real values or secret plaintext in `config-example/`. `config/` being Git-ignored is not encryption: every `configRoot` override copies the tree into the world-readable Nix store and the remote build closure, so every secret file must stay sops ciphertext.
+Never commit `config/`, and never put real values or secret plaintext in `config-example/`.
+`config/` being Git-ignored is not encryption: the secret discovery override and the temporary
+deploy tree copy the config into the world-readable Nix store and the remote build closure, so
+every secret file must stay sops ciphertext.
 
 ## Explore with an Agent
 

@@ -7,7 +7,6 @@ import * as Schema from 'effect/Schema'
 
 import { Manifest } from '#/models/manifest.ts'
 import { WorkspaceService } from '#/services/workspace.ts'
-import type { WorkspaceNotFound } from '#/services/workspace.ts'
 
 export class ManifestUnreadable extends Schema.TaggedError<ManifestUnreadable, {}>()(
   'ManifestUnreadable',
@@ -30,10 +29,22 @@ export class ManifestInvalid extends Schema.TaggedError<ManifestInvalid, {}>()('
   }
 }
 
-export type ManifestError = ManifestUnreadable | ManifestInvalid
+/** The workspace root failed, so the manifest location is unknown; `cause` carries the failure. */
+export class ManifestNotFound extends Schema.TaggedError<ManifestNotFound, {}>()(
+  'ManifestNotFound',
+  {
+    cause: Schema.ErrorInstance(),
+  },
+) {
+  override get message() {
+    return `Failed to locate the manifest:\n  ${this.cause.message}`
+  }
+}
+
+export type ManifestError = ManifestUnreadable | ManifestInvalid | ManifestNotFound
 
 export interface ManifestApi {
-  readonly resolveManifest: Effect.Effect<Manifest, WorkspaceNotFound | ManifestError>
+  readonly resolveManifest: Effect.Effect<Manifest, ManifestError>
 }
 
 export class ManifestService extends Context.Service<ManifestService, ManifestApi>()(
@@ -47,8 +58,11 @@ export const ManifestLive = Layer.effect(
     const fileSystem = yield* FileSystem.FileSystem
     const path = yield* Path.Path
 
-    const manifestPath = Effect.map(workspaceService.configRoot, (configRoot) =>
-      path.join(configRoot, 'manifest.json'),
+    const manifestPath = workspaceService.configRoot.pipe(
+      Effect.mapBoth({
+        onFailure: (cause) => ManifestNotFound.make({ cause }),
+        onSuccess: (configRoot) => path.join(configRoot, 'manifest.json'),
+      }),
     )
 
     const readManifest = Effect.gen(function* () {

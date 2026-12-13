@@ -9,9 +9,9 @@ import { TOFU_STAGES, tofuStageDefinitions } from '#/blueprints/tofu.ts'
 import type { TofuStage } from '#/blueprints/tofu.ts'
 import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
-import { MissingSecretsError, SecretService } from '#/services/secret.ts'
+import { MissingSecretsError, SecretAccessError, SecretService } from '#/services/secret.ts'
 import type { SecretApi, SecretRequirement } from '#/services/secret.ts'
-import { TofuLive, TofuService } from '#/services/tofu.ts'
+import { TofuInvocationError, TofuLive, TofuService } from '#/services/tofu.ts'
 import { WorkspaceNotFound, WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
 import { makeRunner, makeSecret, makeWorkspace } from '#/test-support.ts'
@@ -177,14 +177,18 @@ for (const command of ['apply', 'destroy', 'init', 'state', 'output'] as const) 
         Effect.flip,
       )
 
-      expect(error._tag).toBe('MissingSecretsError')
+      expect(error._tag).toBe('TofuInvocationError')
+      expect(error).toBeInstanceOf(TofuInvocationError)
+      if (error._tag !== 'TofuInvocationError') return
+      expect(error.stage).toBe('foundation')
+      expect(error.cause).toMatchObject({ _tag: 'MissingSecretsError' })
       expect(secretCalls).toEqual([])
       expect(calls).toEqual([])
     })
   })
 }
 
-it.effect('propagates a workspace resolution failure', () => {
+it.effect('wraps a workspace resolution failure', () => {
   const failure = WorkspaceNotFound.make({ from: '/repo', cause: new Error('boom') })
   const workspace = Effect.fail(failure).pipe(makeWorkspace)
   const runner = makeRunner(() => Effect.die('unused'))
@@ -195,11 +199,17 @@ it.effect('propagates a workspace resolution failure', () => {
       Effect.flip,
     )
 
-    expect(error).toBe(failure)
+    expect(error._tag).toBe('TofuInvocationError')
+    expect(error).toBeInstanceOf(TofuInvocationError)
+    if (error._tag !== 'TofuInvocationError') return
+    expect(error.stage).toBe('foundation')
+    expect(error.cause).toBe(failure)
+    expect(error.message).toContain('Failed to run OpenTofu for the foundation stage')
+    expect(error.message).toContain('Failed to resolve the workspace root')
   })
 })
 
-it.effect('propagates a failed tofu invocation', () => {
+it.effect('wraps a failed tofu invocation', () => {
   const failure = CommandExitNonZero.make({ command: 'tofu plan', exitCode: 2 })
   const workspace = makeWorkspace(Effect.succeed('/repo'))
   const runner = makeRunner(() => Effect.fail(failure))
@@ -210,16 +220,22 @@ it.effect('propagates a failed tofu invocation', () => {
       Effect.flip,
     )
 
-    expect(error).toBe(failure)
+    expect(error._tag).toBe('TofuInvocationError')
+    expect(error).toBeInstanceOf(TofuInvocationError)
+    if (error._tag !== 'TofuInvocationError') return
+    expect(error.stage).toBe('foundation')
+    expect(error.cause).toBe(failure)
+    expect(error.message).toContain('Command (tofu plan) exited with code 2')
   })
 })
 
-it.effect('propagates a failed secret decryption', () => {
-  const failure = CommandExitNonZero.make({
+it.effect('wraps a failed secret decryption', () => {
+  const cause = CommandExitNonZero.make({
     command: 'sops --config /repo/config/.sops.yaml decrypt',
     exitCode: 1,
     stderr: 'no identity matched',
   })
+  const failure = SecretAccessError.make({ file: 'tofu/foundation.yaml', cause })
   const workspace = makeWorkspace(Effect.succeed('/repo'))
   const runner = makeRunner(() => Effect.die('unused'))
   const secret = makeSecret(() => Effect.fail(failure))
@@ -229,6 +245,12 @@ it.effect('propagates a failed secret decryption', () => {
       Effect.flip,
     )
 
-    expect(error).toBe(failure)
+    expect(error._tag).toBe('TofuInvocationError')
+    expect(error).toBeInstanceOf(TofuInvocationError)
+    if (error._tag !== 'TofuInvocationError') return
+    expect(error.stage).toBe('foundation')
+    expect(error.cause).toBe(failure)
+    expect(error.message).toContain('Failed to access the sops secrets in tofu/foundation.yaml')
+    expect(error.message).toContain('no identity matched')
   })
 })

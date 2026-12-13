@@ -6,10 +6,9 @@ import * as String_ from 'effect/String'
 
 import { CommandRunner } from '#/services/command-runner.ts'
 import { HostService } from '#/services/host.ts'
+import { NixService } from '#/services/nix.ts'
 import { SecretService } from '#/services/secret.ts'
-import { WorkspaceService } from '#/services/workspace.ts'
 import { makeUserError, toCliError } from '#/utils/error.ts'
-import { hostSecretRequirements, userSecretRequirements } from '#/utils/nix-sops-secret.ts'
 
 const splitForwardedArgs = (
   args: ReadonlyArray<string>,
@@ -46,40 +45,38 @@ export const deployCommand = Command.make(
         )
       }
 
-      const workspaceService = yield* WorkspaceService
       const hostService = yield* HostService
       const commandRunner = yield* CommandRunner
+      const nixService = yield* NixService
       const secretService = yield* SecretService
 
-      const root = yield* workspaceService.root
-      const configRootPath = yield* workspaceService.configRoot
       const resolvedHost = yield* hostService.resolve(host)
 
-      const [hostRequirements, userRequirements] = yield* Effect.all(
-        [hostSecretRequirements(resolvedHost), userSecretRequirements(resolvedHost)],
-        { concurrency: 'unbounded' },
-      )
+      const { host: hostRequirements, user: userRequirements } =
+        yield* nixService.getSopsSecrets(resolvedHost)
 
       yield* secretService.ensure([...hostRequirements, ...userRequirements])
 
       const forwarded = splitForwardedArgs(args)
-      const configRoot = `path:${configRootPath}`
       const deployArgs = [
         `.#${host}`,
         ...forwarded.deployArgs,
-        '--',
-        '--override-input',
-        'configRoot',
-        configRoot,
-        ...forwarded.nixArgs,
+        ...(forwarded.nixArgs.length > 0 ? ['--', ...forwarded.nixArgs] : []),
       ]
 
-      yield* commandRunner.execute('deploy', deployArgs, {
-        cwd: root,
-        stdin: 'inherit',
-        stdout: 'inherit',
-        stderr: 'inherit',
-      })
+      // Prepare after ensure so written secrets are part of the deployed tree.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const prepared = yield* nixService.prepare
+
+          yield* commandRunner.execute('deploy', deployArgs, {
+            cwd: prepared,
+            stdin: 'inherit',
+            stdout: 'inherit',
+            stderr: 'inherit',
+          })
+        }),
+      )
     }).pipe(Effect.mapError(toCliError)),
 ).pipe(
   Command.withDescription('Deploy the Nix configuration to a host'),

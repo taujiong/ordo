@@ -6,8 +6,6 @@ import * as Schema from 'effect/Schema'
 
 import type { Host } from '#/models/host.ts'
 import { ManifestService } from '#/services/manifest.ts'
-import type { ManifestError } from '#/services/manifest.ts'
-import type { WorkspaceNotFound } from '#/services/workspace.ts'
 
 /** A host name that is not registered, with the names that are. */
 export class HostNotFoundError extends Schema.TaggedError<HostNotFoundError, {}>()(
@@ -23,10 +21,23 @@ export class HostNotFoundError extends Schema.TaggedError<HostNotFoundError, {}>
   }
 }
 
-export type HostResolutionError = HostNotFoundError | ManifestError | WorkspaceNotFound
+/** The manifest could not be resolved for this host; `cause` carries the dependency failure. */
+export class HostResolutionError extends Schema.TaggedError<HostResolutionError, {}>()(
+  'HostResolutionError',
+  {
+    hostName: Schema.String,
+    cause: Schema.ErrorInstance(),
+  },
+) {
+  override get message() {
+    return `Failed to resolve host '${this.hostName}':\n  ${this.cause.message}`
+  }
+}
+
+export type HostError = HostNotFoundError | HostResolutionError
 
 export interface HostApi {
-  readonly resolve: (hostName: string) => Effect.Effect<Host, HostResolutionError>
+  readonly resolve: (hostName: string) => Effect.Effect<Host, HostError>
 }
 
 export class HostService extends Context.Service<HostService, HostApi>()(
@@ -38,14 +49,20 @@ export const HostLive = Layer.effect(
   Effect.gen(function* () {
     const manifestService = yield* ManifestService
 
-    const resolve = (hostName: string) =>
+    const resolve = (hostName: string): Effect.Effect<Host, HostError> =>
       Effect.gen(function* () {
         const manifest = yield* manifestService.resolveManifest
 
         return yield* Effect.fromOption(manifest.resolveHost(hostName), () =>
           HostNotFoundError.make({ hostName, knownHosts: manifest.hostNames }),
         )
-      })
+      }).pipe(
+        Effect.mapError((cause) =>
+          Schema.is(HostNotFoundError)(cause)
+            ? cause
+            : HostResolutionError.make({ hostName, cause }),
+        ),
+      )
 
     return HostService.of({ resolve })
   }),

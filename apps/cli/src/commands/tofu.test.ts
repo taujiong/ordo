@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect'
 import { TOFU_STAGES } from '#/blueprints/tofu.ts'
 import { tofuCommand } from '#/commands/tofu.ts'
 import { CommandExitNonZero } from '#/services/command-runner.ts'
-import { TofuService } from '#/services/tofu.ts'
+import { TofuInvocationError, TofuService } from '#/services/tofu.ts'
 import type { TofuApi } from '#/services/tofu.ts'
 import { CliTestLayer, expectUserError, makeTofu } from '#/test-support.ts'
 import type { TofuCall } from '#/test-support.ts'
@@ -74,7 +74,10 @@ it.layer(CliTestLayer, { buildPerTest: true })('tofu command', (it) => {
   })
 
   it.effect('renders a failed tofu invocation as a UserError', () => {
-    const failure = CommandExitNonZero.make({ command: 'tofu plan', exitCode: 2 })
+    const failure = TofuInvocationError.make({
+      stage: 'foundation',
+      cause: CommandExitNonZero.make({ command: 'tofu plan', exitCode: 2 }),
+    })
     const tofu = makeTofu(() => Effect.fail(failure))
 
     return withTofu(tofu)(
@@ -82,6 +85,9 @@ it.layer(CliTestLayer, { buildPerTest: true })('tofu command', (it) => {
         const error = yield* runTofuCli(['foundation', 'plan']).pipe(Effect.flip)
 
         expectUserError(error)
+        expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
+          'Failed to run OpenTofu for the foundation stage',
+        )
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
           'Command (tofu plan) exited with code 2',
         )

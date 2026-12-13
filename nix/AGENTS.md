@@ -1,14 +1,31 @@
 # Nix
 
-`nix/` renders `config/` into NixOS, nix-darwin, and home-manager configurations. The flake defaults `configRoot` to the tracked `path:./config-example`; a private tree is injected with `--override-input configRoot path:$PWD/config`. Because a path input inside the Git repository is filtered through Git, the override is also what makes the ignored private tree visible.
+`nix/flake.nix` is the deployment flake; the root `flake.nix` only provides the dev shell. The
+deployment flake defaults `configRoot` to the sibling `./config`, so `ordo host deploy` copies
+the deployment flake and the private config into one temporary flake root and deploys there
+with no `--override-input`. To evaluate the flake from the repository, pass
+`--override-input configRoot path:$PWD/config` or `path:$PWD/config-example`: the default
+`./config` resolves relative to the flake directory, and an explicit `path:` input copies the
+working tree without Git filtering.
 
 ## Wiring
 
 - Modules are collected recursively from `common/`, `nixos/`, `darwin/`, and `home/`; there is no registry. A helper `.nix` file inside those trees is evaluated as a module, so keep helpers outside them.
-- `config-example/` is the tracked, sanitized sample and the default `configRoot`; keep it evaluable. When a module starts requiring a new host, home, or secret file, add it to the example in the same change.
-- System modules receive `lib` (with `lib.custom`), `manifest`, `configRoot`, `host`, and `user`; home modules receive `host`, `manifest`, `configRoot`, `user`, and home-manager's `lib`, which has no `lib.custom`. `flake.nix` resolves `hosts.<host>.user` against `manifest.users` once; the current host's merged record is `user`, and `host` carries no user spec. A module that needs another host's login account reads the raw spec in `manifest.hosts.<host>.user` and applies the `name or person` fallback, as `nix/home/ssh.nix` does.
+- `config-example/` is the tracked, sanitized sample and a valid `configRoot` input; keep it
+  evaluable. When a module starts requiring a new host, home, or secret file, add it to the
+  example in the same change.
+- System modules receive `lib` (with `lib.custom`), `manifest`, `configRoot`, `host`, and
+  `user`; home modules receive `host`, `manifest`, `configRoot`, `user`, and home-manager's
+  `lib`, which has no `lib.custom`. `nix/flake.nix` resolves `hosts.<host>.user` against
+  `manifest.users` once; the current host's merged record is `user`, and `host` carries no
+  user spec. A module that needs another host's login account reads the raw spec in
+  `manifest.hosts.<host>.user` and applies the `name or person` fallback, as
+  `nix/home/ssh.nix` does.
 - Modules under `nix/` read `config/` through `configRoot`, never a relative path; inside `config/hosts/<host>/`, relative imports such as `./hardware.nix` are normal.
-- `flake.nix` injects `custom = host.nixSystemConfigurations` centrally and `nix/common/home-manager.nix` injects `custom = user.nixHomeConfigurations`, so a host's `default.nix` keeps native settings and never repeats the manifest data. A host may set `internal.*` from `default.nix` when the value depends on install-time state.
+- `nix/flake.nix` injects `custom = host.nixSystemConfigurations` centrally and
+  `nix/common/home-manager.nix` injects `custom = user.nixHomeConfigurations`, so a host's
+  `default.nix` keeps native settings and never repeats the manifest data. A host may set
+  `internal.*` from `default.nix` when the value depends on install-time state.
 - Home-manager runs only for the resolved `user.name` (the login account) and imports `config/homes/<user.person>@<host>.nix`; that file carries native settings such as `home.stateVersion`, while home `custom.*` options come from the manifest. It is mandatory; a missing file fails evaluation.
 - Never change `system.stateVersion` or `home.stateVersion` on an existing host; copy the value from a host on the same system.
 
@@ -55,11 +72,16 @@
 | Shared behavior                                        | `nix/common/<name>.nix`, `nix/nixos/<service>.nix`, or `nix/darwin/<service>.nix` |
 | Shared home packages or settings                       | `nix/home/<name>.nix`                                                             |
 | Install-time host files (do not change on a live host) | `config/hosts/<host>/disko.nix`, `hardware.nix`, or `facter.json`                 |
-| Flake outputs                                          | `flake.nix` (repository root)                                                     |
+| Flake outputs                                          | `nix/flake.nix` (deployment; the root `flake.nix` is the dev shell)               |
 
 ## Deploy and verify
 
-`ordo host deploy <host> [<args>...]` runs deploy-rs from the repository root and adds the `configRoot` override. The host must equal a key in `manifest.hosts`; a macOS hostname such as `m1-mac.local` is not a key. deploy-rs connects as the resolved login account (`hosts.<host>.user.name`, defaulting to `person`), so preflight with `ssh <account>@<host> true`.
+`ordo host deploy <host> [<args>...]` evaluates the sops declarations through `nix/flake.nix`
+with a `configRoot` override, ensures the discovered host and user secrets, then prepares a
+temporary flake tree with the private `config/` copied to `./config` and runs deploy-rs there.
+The host must equal a key in `manifest.hosts`; a macOS hostname such as `m1-mac.local` is not
+a key. deploy-rs connects as the resolved login account (`hosts.<host>.user.name`, defaulting
+to `person`), so preflight with `ssh <account>@<host> true`.
 
 For a host's first deploy, follow the stage order in `opentofu/AGENTS.md`. SSH resolves non-local hosts to `<host>.host.<domain>` through the config from `nix/home/ssh.nix`; before that record exists, add a temporary `Host <host>` block with `HostName <address>` to `~/.ssh/config.local`, then remove it once `platform` creates the record. A non-NixOS target needs Nix installed because deploy-rs builds remotely.
 
@@ -74,16 +96,24 @@ deploy-rs builds remotely and keeps `magicRollback` enabled; leave it that way.
 Run these from the repository root:
 
 ```bash
-# Tracked example (the flake default)
+# Dev shell for every supported system
 nix flake check --all-systems --no-build
 
-# Private config
-nix flake check --all-systems --no-build --override-input configRoot path:$PWD/config
-nix eval --raw .#nixosConfigurations.<host>.config.system.build.toplevel.drvPath --override-input configRoot path:$PWD/config
-nix build --no-link .#nixosConfigurations.<host>.config.system.build.toplevel --override-input configRoot path:$PWD/config
+# Deployment flake: the removed checks output is replaced by host drvPath evaluation
+nix eval --raw \
+  path:$PWD/nix#nixosConfigurations.<host>.config.system.build.toplevel.drvPath \
+  --override-input configRoot path:$PWD/config
+nix build --no-link \
+  path:$PWD/nix#nixosConfigurations.<host>.config.system.build.toplevel \
+  --override-input configRoot path:$PWD/config
 ```
 
-For a Darwin host, substitute `darwinConfigurations.<host>` in the `eval` and `build` commands. The `eval` checks evaluation without building; the build catches failures evaluation misses and needs a builder for the host's system. The example hosts are `intel-nixos` and `m1-mac`; omit the override to build the example.
+For a Darwin host, substitute `darwinConfigurations.<host>` in the `eval` and `build`
+commands. The `eval` checks evaluation without building; the build catches failures evaluation
+misses and needs a builder for the host's system. The example hosts are `intel-nixos` and
+`m1-mac`; use `--override-input configRoot path:$PWD/config-example` for them. The root dev
+shell and the deployment flake share the supported-system list in `nix/lib.nix`
+(`aarch64-darwin`, `aarch64-linux`, `x86_64-linux`).
 
 ## Traps
 

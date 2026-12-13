@@ -8,7 +8,7 @@ import * as TestConsole from 'effect/testing/TestConsole'
 import { bootstrapCommand } from '#/commands/workspace/bootstrap.ts'
 import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
-import { TofuService } from '#/services/tofu.ts'
+import { TofuInvocationError, TofuService } from '#/services/tofu.ts'
 import type { TofuApi } from '#/services/tofu.ts'
 import { WorkspaceNotFound, WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
@@ -191,9 +191,12 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
   })
 
   it.effect('renders a failed tofu init as a UserError', () => {
-    const failure = CommandExitNonZero.make({
-      command: 'tofu init -input=false -backend=false',
-      exitCode: 1,
+    const failure = TofuInvocationError.make({
+      stage: 'foundation',
+      cause: CommandExitNonZero.make({
+        command: 'tofu init -input=false -backend=false',
+        exitCode: 1,
+      }),
     })
     const workspace = makeWorkspace(Effect.succeed('/repo'))
     const runner = makeRunner(() => Effect.void)
@@ -208,6 +211,9 @@ it.layer(CliTestLayer, { buildPerTest: true })('workspace bootstrap command', (i
         const error = yield* runBootstrap.pipe(Effect.flip)
 
         expectUserError(error)
+        expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
+          'Failed to run OpenTofu for the foundation stage',
+        )
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
           'Command (tofu init -input=false -backend=false) exited with code 1',
         )

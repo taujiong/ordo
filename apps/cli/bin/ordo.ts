@@ -9,6 +9,7 @@ import { program } from '#/commands/index.ts'
 import { CommandRunnerLive } from '#/services/command-runner.ts'
 import { HostLive } from '#/services/host.ts'
 import { ManifestLive } from '#/services/manifest.ts'
+import { NixLive } from '#/services/nix.ts'
 import { SecretLive } from '#/services/secret.ts'
 import { TofuLive } from '#/services/tofu.ts'
 import { WorkspaceLive } from '#/services/workspace.ts'
@@ -20,7 +21,9 @@ const WorkspaceLayer = Layer.provideMerge(
   Layer.provideMerge(CommandRunnerLive, NodeServices.layer),
 )
 
-const CoreLayer = Layer.provideMerge(SecretLive, WorkspaceLayer)
+const NixLayer = Layer.provideMerge(NixLive, WorkspaceLayer)
+
+const CoreLayer = Layer.provideMerge(SecretLive, NixLayer)
 
 const ManifestLayer = Layer.provideMerge(ManifestLive, Layer.provideMerge(TofuLive, CoreLayer))
 

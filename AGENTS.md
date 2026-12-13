@@ -16,7 +16,9 @@ Read the mapped file before editing; the narrowest file that establishes the pat
 ## Workflow
 
 1. Make the smallest change that completes the task; leave unrelated code alone.
-2. Track new files under `nix/` and `config-example/` with `git add --intent-to-add`: the flake is Git-filtered, so Nix cannot see them otherwise. `apps/` and `opentofu/` read the working tree directly.
+2. Track new files with `git add --intent-to-add` when a Git-filtered evaluation must see
+   them. The root dev flake is Git-filtered. `ordo host deploy`, `path:$PWD/nix`, the prepared
+   deploy tree, `config-example/`, `apps/`, and `opentofu/` read the working tree directly.
 3. Plan or preview the change; show the plan or activation impact and get explicit approval before any `deploy` or `apply`.
 4. Verify the change after a deploy or apply; report what you observed, not the exit code.
 5. Update agent-facing docs in the same change when commands, layout, or conventions change.
@@ -37,11 +39,24 @@ a `users` key. It does not validate host files.
 - `internal.*` options (currently `internal.restic`) are module-internal and are configured from a host's `default.nix` or the service modules, never from the manifest.
 - `config/secrets/{hosts,users,tofu}/<name>.yaml`: SOPS-encrypted values; `hosts/` uses the host name, `users/` the person, and `tofu/` the stage. `config/.sops.yaml` holds the recipients and creation rules. Read a file with `sops --config config/.sops.yaml decrypt --output-type json config/secrets/<id>.yaml`.
 - `ordo host deploy` evaluates the Nix sops declarations to discover the host and user keys it needs; credential-reading `ordo tofu <stage>` commands use the static `tofuStageDefinitions` map in `apps/cli/src/blueprints/tofu.ts`. Both generate and write missing or empty values interactively from the definitions in `apps/cli/src/blueprints/secret.ts`. Non-interactive runs fail with the missing file:key list. A new host or user Nix sops key, or a new tofu credential, needs a definition there; a tofu credential also needs its key in `tofuStageDefinitions`. The CLI never manages creation rules.
-- `manifest.hosts.<host>.user` selects a `manifest.users` entry with `person`; `name` and `email` override the login account and contact address and default to `person` and the person's email. `authorizedUsers` only adds SSH keys to a host's account. `flake.nix` resolves the defaults during evaluation. Host and user record keys, `hosts.<host>.user.person`, `hosts.<host>.user.name`, `users.<user>.authorizedUsers` entries, and `manifest.static.smtp.user` are lowercase identifiers of at most 12 characters.
+- `manifest.hosts.<host>.user` selects a `manifest.users` entry with `person`; `name` and
+  `email` override the login account and contact address and default to `person` and the
+  person's email. `authorizedUsers` only adds SSH keys to a host's account. `nix/flake.nix`
+  resolves the defaults during evaluation. Host and user record keys,
+  `hosts.<host>.user.person`, `hosts.<host>.user.name`, `users.<user>.authorizedUsers`
+  entries, and `manifest.static.smtp.user` are lowercase identifiers of at most 12 characters.
 
-`config/` is private and gitignored: keep it out of Git and never force-add it. Never store secret plaintext in `config/`: every `configRoot` override, including the one `ordo host deploy` adds, copies the tree into the world-readable Nix store and the remote-build closure, so secret material must stay ciphertext.
+`config/` is private and gitignored: keep it out of Git and never force-add it. Never store
+secret plaintext in `config/`: the secret discovery override and the temporary deploy tree
+copy it into the world-readable Nix store and the remote-build closure, so secret material
+must stay ciphertext.
 
-`config-example/` is the tracked, public counterpart: a sanitized two-host, two-user sample with placeholder secrets. It is the flake's default `configRoot` and must stay Nix-evaluable. When a manifest field, required file, or secret layout changes, update the example in the same change and run `pnpm exec vitest run --coverage` plus `nix flake check --all-systems --no-build`. Never put real values, secret plaintext, or private keys in it.
+`config-example/` is the tracked, public counterpart: a sanitized two-host, two-user sample
+with placeholder secrets. It is a valid `configRoot` input for `nix/flake.nix`, whose default
+is its sibling `./config`; keep the example Nix-evaluable. When a manifest field, required
+file, or secret layout changes, update the example in the same change and run
+`pnpm exec vitest run --coverage` plus the deployment validation below. Never put real
+values, secret plaintext, or private keys in it.
 
 ## Rules
 
@@ -54,4 +69,9 @@ a `users` key. It does not validate host files.
 
 ## Verify
 
-`lefthook run pre-commit` covers formatting, lint, tests, and `tofu validate`; its file checks see only staged paths, and it does not evaluate Nix. For a `nix/`, `config/`, or `config-example/` change, run the flake check and, for a host change, the host build, both described in `nix/AGENTS.md`. The flake defaults to `config-example`; add `--override-input configRoot path:$PWD/config` to check the private tree.
+`lefthook run pre-commit` covers formatting, lint, tests, and `tofu validate`; its file checks
+see only staged paths, and it does not evaluate Nix. For a `nix/`, `config/`, or
+`config-example/` change, run `nix flake check --all-systems --no-build` for the root dev shell
+and evaluate the host drvPaths described in `nix/AGENTS.md`, using `--override-input configRoot
+path:$PWD/config` (or `config-example` for the sample). The deployment flake has no `checks`
+output, so evaluation is its validation gate.

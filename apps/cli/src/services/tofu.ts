@@ -4,16 +4,14 @@ import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as Option from 'effect/Option'
 import * as Path from 'effect/Path'
+import * as Schema from 'effect/Schema'
 import * as String from 'effect/String'
 
 import { tofuStageDefinitions } from '#/blueprints/tofu.ts'
 import type { TofuStage } from '#/blueprints/tofu.ts'
 import { CommandRunner } from '#/services/command-runner.ts'
-import type { CommandExitNonZero, CommandRunError } from '#/services/command-runner.ts'
 import { SecretService } from '#/services/secret.ts'
-import type { SecretError } from '#/services/secret.ts'
 import { WorkspaceService } from '#/services/workspace.ts'
-import type { WorkspaceNotFound } from '#/services/workspace.ts'
 
 /** Commands that never read credentials from the environment. */
 const credentialFreeCommands = new Set(['validate', 'fmt', 'version'])
@@ -28,7 +26,20 @@ const needsCredentials = (args: ReadonlyArray<string>): boolean => {
   )
 }
 
-export type TofuError = CommandExitNonZero | CommandRunError | WorkspaceNotFound | SecretError
+/** The OpenTofu invocation failed; `cause` carries the dependency failure. */
+export class TofuInvocationError extends Schema.TaggedError<TofuInvocationError, {}>()(
+  'TofuInvocationError',
+  {
+    stage: Schema.String,
+    cause: Schema.ErrorInstance(),
+  },
+) {
+  override get message() {
+    return `Failed to run OpenTofu for the ${this.stage} stage:\n  ${this.cause.message}`
+  }
+}
+
+export type TofuError = TofuInvocationError
 
 export interface TofuApi {
   readonly invokeTofu: (
@@ -49,7 +60,10 @@ export const TofuLive = Layer.effect(
     const secretService = yield* SecretService
     const path = yield* Path.Path
 
-    const invokeTofu = (stage: TofuStage, args: ReadonlyArray<string>) =>
+    const invokeTofu = (
+      stage: TofuStage,
+      args: ReadonlyArray<string>,
+    ): Effect.Effect<void, TofuError> =>
       Effect.gen(function* () {
         const useSecrets = needsCredentials(args)
         const locator = { kind: 'tofu', stage } as const
@@ -70,7 +84,10 @@ export const TofuLive = Layer.effect(
           stdout: 'inherit',
           stderr: 'inherit',
         })
-      })
+      }).pipe(
+        // Keep the service contract independent of the dependency errors that produced it.
+        Effect.mapError((cause) => TofuInvocationError.make({ stage, cause })),
+      )
 
     return TofuService.of({ invokeTofu })
   }),

@@ -53,20 +53,28 @@ Then replace every placeholder before deploying:
 
   The keys below are the required contract; the example enables the services
   that read them. `ordo host deploy` discovers host and user keys by evaluating
-  the Nix sops declarations, while credential-reading `ordo tofu <stage>`
-  commands use the static `tofuStageDefinitions` map in
-  `apps/cli/src/blueprints/tofu.ts`. Both generate missing or empty values
-  interactively from the definitions in `apps/cli/src/blueprints/secret.ts`.
+  the Nix sops declarations, then prepares a temporary flake tree from `config/`.
+  Credential-reading `ordo tofu <stage>` commands use the static
+  `tofuStageDefinitions` map in `apps/cli/src/blueprints/tofu.ts`. Both generate
+  missing or empty values interactively from the definitions in
+  `apps/cli/src/blueprints/secret.ts`.
   Non-interactive runs fail with the missing list. A new tofu credential needs a
   definition there and an entry in `tofuStageDefinitions` in the same change.
 
-After editing, render the private tree with:
+After editing, evaluate the host drvPaths with the private tree:
 
 ```bash
-nix flake check --all-systems --no-build --override-input configRoot path:$PWD/config
+nix eval --raw \
+  path:$PWD/nix#nixosConfigurations.intel-nixos.config.system.build.toplevel.drvPath \
+  --override-input configRoot path:$PWD/config
+nix eval --raw \
+  path:$PWD/nix#darwinConfigurations.m1-mac.config.system.build.toplevel.drvPath \
+  --override-input configRoot path:$PWD/config
 ```
 
-To render this example itself, run `nix flake check --all-systems --no-build`.
+To validate this example instead, replace each override with
+`path:$PWD/config-example`. The deployment flake has no `checks` output; these
+evaluations are its validation.
 
 ## Required secret keys
 
@@ -95,5 +103,5 @@ smartd on `intel-nixos`; PostgreSQL and Vaultwarden stay disabled.
 
 `config-example/` is part of the repository contract. When `config/manifest.json`, the
 required config files, or the secret layout changes, update this directory in the same
-change and run the checks above. The example is intentionally small: two hosts, two
+change and run the evaluations above. The example is intentionally small: two hosts, two
 users, one optional web route.

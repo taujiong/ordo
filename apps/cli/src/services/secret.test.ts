@@ -133,7 +133,7 @@ it.effect('decrypts the resolved file with the fixed workspace config', () => {
   })
 })
 
-it.effect('fails on a non-zero sops exit without leaking stdout', () => {
+it.effect('wraps a non-zero sops exit without leaking stdout', () => {
   const runner = recordingRunner([], {
     exitCode: 2,
     stdout: '{"SECRET":"do-not-leak"}',
@@ -143,9 +143,11 @@ it.effect('fails on a non-zero sops exit without leaking stdout', () => {
   return Effect.gen(function* () {
     const error = yield* decrypt(runner).pipe(Effect.flip)
 
-    expect(error._tag).toBe('CommandExitNonZero')
-    if (error._tag !== 'CommandExitNonZero') return
-    expect(error.exitCode).toBe(2)
+    expect(error._tag).toBe('SecretAccessError')
+    if (error._tag !== 'SecretAccessError') return
+    expect(error.file).toBe(TOFU_FILE)
+    expect(error.cause).toMatchObject({ _tag: 'CommandExitNonZero', exitCode: 2 })
+    expect(error.message).toContain(`Failed to access the sops secrets in ${TOFU_FILE}`)
     expect(error.message).toContain('age: no identity matched')
     expect(error.message).not.toContain('do-not-leak')
   })
@@ -157,8 +159,8 @@ it.effect('omits an empty sops stderr from the error message', () => {
   return Effect.gen(function* () {
     const error = yield* decrypt(runner).pipe(Effect.flip)
 
-    expect(error._tag).toBe('CommandExitNonZero')
-    if (error._tag !== 'CommandExitNonZero') return
+    expect(error._tag).toBe('SecretAccessError')
+    if (error._tag !== 'SecretAccessError') return
     expect(error.message).toContain('exited with code 1')
     expect(error.message.trimEnd().endsWith('exited with code 1')).toBe(true)
   })
@@ -223,7 +225,7 @@ it.effect('rejects non-string values without leaking them', () => {
   })
 })
 
-it.effect('propagates a sops spawn failure', () => {
+it.effect('wraps a sops spawn failure', () => {
   const failure = CommandRunError.make({
     command: 'sops --config /repo/config/.sops.yaml decrypt',
     cause: new Error('spawn failed'),
@@ -233,11 +235,16 @@ it.effect('propagates a sops spawn failure', () => {
   return Effect.gen(function* () {
     const error = yield* decrypt(runner).pipe(Effect.flip)
 
-    expect(error).toBe(failure)
+    expect(error._tag).toBe('SecretAccessError')
+    if (error._tag !== 'SecretAccessError') return
+    expect(error.file).toBe(TOFU_FILE)
+    expect(error.cause).toBe(failure)
+    expect(error.message).toContain('Failed to access the sops secrets')
+    expect(error.message).toContain('spawn failed')
   })
 })
 
-it.effect('propagates a workspace resolution failure', () => {
+it.effect('wraps a workspace resolution failure', () => {
   const failure = WorkspaceNotFound.make({ from: '/repo', cause: new Error('boom') })
   const workspace = Effect.fail(failure).pipe(makeWorkspace)
   const runner = makeRunnerRun(() => Effect.die('unused'))
@@ -245,7 +252,11 @@ it.effect('propagates a workspace resolution failure', () => {
   return Effect.gen(function* () {
     const error = yield* decrypt(runner, workspace).pipe(Effect.flip)
 
-    expect(error).toBe(failure)
+    expect(error._tag).toBe('SecretAccessError')
+    if (error._tag !== 'SecretAccessError') return
+    expect(error.file).toBe(TOFU_FILE)
+    expect(error.cause).toBe(failure)
+    expect(error.message).toContain('Failed to resolve the workspace root')
   })
 })
 
@@ -575,9 +586,10 @@ it.effect('reports a failed encryption and removes the temporary file', () =>
         ['super-secret'],
       ).pipe(Effect.flip)
 
-      expect(error._tag).toBe('CommandExitNonZero')
-      if (error._tag !== 'CommandExitNonZero') return
-      expect(error.exitCode).toBe(7)
+      expect(error._tag).toBe('SecretAccessError')
+      if (error._tag !== 'SecretAccessError') return
+      expect(error.file).toBe(TOFU_FILE)
+      expect(error.cause).toMatchObject({ _tag: 'CommandExitNonZero', exitCode: 7 })
       expect(error.message).toContain(workspace.target)
       expect(error.message).toContain('exited with code 7')
       expect(error.message).not.toContain('super-secret')
@@ -606,9 +618,9 @@ it.effect('reports a failed creation without leaking the value or leaving temp f
         ['super-secret'],
       ).pipe(Effect.flip)
 
-      expect(error._tag).toBe('CommandExitNonZero')
-      if (error._tag !== 'CommandExitNonZero') return
-      expect(error.exitCode).toBe(3)
+      expect(error._tag).toBe('SecretAccessError')
+      if (error._tag !== 'SecretAccessError') return
+      expect(error.cause).toMatchObject({ _tag: 'CommandExitNonZero', exitCode: 3 })
       expect(error.message).toContain('no creation rule matched')
       expect(error.message).not.toContain('super-secret')
       const exists = yield* workspace.fs.exists(workspace.target)
@@ -619,7 +631,7 @@ it.effect('reports a failed creation without leaking the value or leaving temp f
   ).pipe(provideNodeServices),
 )
 
-it.effect('propagates a workspace failure before writing', () =>
+it.effect('wraps a workspace failure before writing', () =>
   inTempWorkspace((root) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem
@@ -634,7 +646,10 @@ it.effect('propagates a workspace failure before writing', () =>
       ).pipe(Effect.flip)
 
       const exists = yield* fileSystem.exists(path.join(root, 'config'))
-      expect(error).toBe(failure)
+      expect(error._tag).toBe('SecretAccessError')
+      if (error._tag !== 'SecretAccessError') return
+      expect(error.file).toBe('config/secrets')
+      expect(error.cause).toBe(failure)
       expect(exists).toBe(false)
     }),
   ).pipe(provideNodeServices),
@@ -996,7 +1011,10 @@ it.effect('generates every value before writing when a prompt is cancelled', () 
       { interactive: true, terminal },
     ).pipe(Effect.flip)
 
-    expect(error._tag).toBe('QuitError')
+    expect(error._tag).toBe('SecretAccessError')
+    if (error._tag !== 'SecretAccessError') return
+    expect(error.file).toBe(TOFU_FILE)
+    expect(error.cause).toMatchObject({ _tag: 'QuitError' })
     expect(state.encrypts).toEqual([])
     expect(state.files.size).toBe(0)
   }),
@@ -1022,7 +1040,7 @@ it.effect('treats a failed post-write verification as a defect', () =>
   }),
 )
 
-it.effect('propagates a failed secret read', () =>
+it.effect('wraps a failed secret read', () =>
   Effect.gen(function* () {
     const { host } = yield* loadFixtures()
     const state = makeEnsureState({
@@ -1040,15 +1058,17 @@ it.effect('propagates a failed secret read', () =>
       interactive: false,
     }).pipe(Effect.flip)
 
-    expect(error._tag).toBe('CommandExitNonZero')
-    if (error._tag !== 'CommandExitNonZero') return
+    expect(error._tag).toBe('SecretAccessError')
+    if (error._tag !== 'SecretAccessError') return
+    expect(error.file).toBe(HOST_FILE)
+    expect(error.cause).toMatchObject({ _tag: 'CommandExitNonZero', exitCode: 2 })
     expect(error.message).toContain('age: no identity matched')
     expect(error.message).not.toContain('do-not-leak')
     expect(state.encrypts).toEqual([])
   }),
 )
 
-it.effect('propagates a failed generator command', () =>
+it.effect('wraps a failed generator command', () =>
   Effect.gen(function* () {
     const { host } = yield* loadFixtures()
     const state = makeEnsureState()
@@ -1065,7 +1085,10 @@ it.effect('propagates a failed generator command', () =>
       { interactive: true, terminal },
     ).pipe(Effect.flip)
 
-    expect(error).toBe(failure)
+    expect(error._tag).toBe('SecretAccessError')
+    if (error._tag !== 'SecretAccessError') return
+    expect(error.file).toBe(HOST_FILE)
+    expect(error.cause).toBe(failure)
     expect(state.encrypts).toEqual([])
     expect(state.files.size).toBe(0)
   }),

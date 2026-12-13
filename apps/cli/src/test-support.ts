@@ -21,6 +21,8 @@ import type { CommandRunnerApi, CommandRunOptions } from '#/services/command-run
 import { HostLive } from '#/services/host.ts'
 import { ManifestService } from '#/services/manifest.ts'
 import type { ManifestApi } from '#/services/manifest.ts'
+import { NixService } from '#/services/nix.ts'
+import type { NixApi } from '#/services/nix.ts'
 import { SecretService } from '#/services/secret.ts'
 import type { SecretApi } from '#/services/secret.ts'
 import { TofuService } from '#/services/tofu.ts'
@@ -97,6 +99,13 @@ export const makeManifest = (data: ManifestData = validManifest) =>
   ManifestService.of({
     resolveManifest: Manifest.fromUnknown(data).pipe(Effect.orDie),
   })
+
+// Test helpers are called positionally; a pipeable form adds no value.
+// oxlint-disable-next-line effecttsgo/missing-pipeable-signature
+export const makeNix = (
+  prepare: NixApi['prepare'] = Effect.succeed('/prepared'),
+  getSopsSecrets: NixApi['getSopsSecrets'] = () => Effect.succeed({ host: [], user: [] }),
+) => NixService.of({ prepare, getSopsSecrets })
 
 /** The real HostService over a fixed manifest. */
 export const makeHostLayer = (manifest: ManifestApi = makeManifest()) =>

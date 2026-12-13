@@ -19,13 +19,8 @@ import type * as Terminal from 'effect/Terminal'
 import { defaultSecretGenerator, secretDefinitions } from '#/blueprints/secret.ts'
 import type { SecretDefinition, SecretLocator } from '#/blueprints/secret.ts'
 import { CommandRunner } from '#/services/command-runner.ts'
-import type {
-  CommandExitNonZero,
-  CommandRunError,
-  CommandRunOptions,
-} from '#/services/command-runner.ts'
+import type { CommandRunOptions } from '#/services/command-runner.ts'
 import { WorkspaceService } from '#/services/workspace.ts'
-import type { WorkspaceNotFound } from '#/services/workspace.ts'
 import { HostNameSchema, UserNameSchema } from '#/utils/common-schemas.ts'
 import { isInteractiveShell } from '#/utils/shell.ts'
 
@@ -62,13 +57,20 @@ export class MissingSecretsError extends Schema.TaggedError<MissingSecretsError,
   }
 }
 
-export type SecretError =
-  | CommandExitNonZero
-  | SecretParseError
-  | CommandRunError
-  | WorkspaceNotFound
-  | MissingSecretsError
-  | Terminal.QuitError
+/** A dependency failed while accessing one sops secret file; `cause` carries the failure. */
+export class SecretAccessError extends Schema.TaggedError<SecretAccessError, {}>()(
+  'SecretAccessError',
+  {
+    file: Schema.String,
+    cause: Schema.ErrorInstance(),
+  },
+) {
+  override get message() {
+    return `Failed to access the sops secrets in ${this.file}:\n  ${this.cause.message}`
+  }
+}
+
+export type SecretError = SecretParseError | MissingSecretsError | SecretAccessError
 
 /** One required key and the locator whose file must hold it. */
 export interface SecretRequirement {
@@ -175,7 +177,7 @@ export const SecretLive = Layer.effect(
     const runSops = (config: string, args: ReadonlyArray<string>, options?: CommandRunOptions) =>
       commandRunner.run('sops', ['--config', config, ...args], options)
 
-    const decrypt = (locator: SecretLocator) =>
+    const readSecrets = (locator: SecretLocator) =>
       Effect.gen(function* () {
         const root = yield* workspaceService.root
         const { file, config } = resolveTarget(root, locator)
@@ -198,7 +200,19 @@ export const SecretLive = Layer.effect(
         )
       })
 
-    const set = (locator: SecretLocator, values: Readonly<Record<string, string>>) =>
+    // Keep the service contract independent of the dependency errors that produced it.
+    const decrypt = (
+      locator: SecretLocator,
+    ): Effect.Effect<Readonly<Record<string, string>>, SecretParseError | SecretAccessError> =>
+      readSecrets(locator).pipe(
+        Effect.mapError((cause) =>
+          Schema.is(SecretParseError)(cause)
+            ? cause
+            : SecretAccessError.make({ file: secretFile(locator), cause }),
+        ),
+      )
+
+    const writeSecrets = (locator: SecretLocator, values: Readonly<Record<string, string>>) =>
       Effect.gen(function* () {
         const entries = Array.sortWith(Record.toEntries(values), ([key]) => key, Order.String)
         const root = yield* workspaceService.root
@@ -211,7 +225,7 @@ export const SecretLive = Layer.effect(
         }
 
         // Re-encrypt the whole file so one file never has a half-applied record.
-        const current: Readonly<Record<string, string>> = exists ? yield* decrypt(locator) : {}
+        const current: Readonly<Record<string, string>> = exists ? yield* readSecrets(locator) : {}
         const merged = Record.union(
           current,
           Record.fromEntries(entries),
@@ -258,11 +272,26 @@ export const SecretLive = Layer.effect(
         )
       })
 
+    const set = (
+      locator: SecretLocator,
+      values: Readonly<Record<string, string>>,
+    ): Effect.Effect<void, SecretParseError | SecretAccessError> =>
+      writeSecrets(locator, values).pipe(
+        Effect.mapError((cause) =>
+          Schema.is(SecretParseError)(cause)
+            ? cause
+            : SecretAccessError.make({ file: secretFile(locator), cause }),
+        ),
+      )
+
     const ensure = (
       requirements: ReadonlyArray<SecretRequirement>,
     ): Effect.Effect<void, SecretError> =>
       Effect.gen(function* () {
-        const root = yield* workspaceService.root
+        // A failed workspace resolution affects every secret file, so name the directory.
+        const root = yield* workspaceService.root.pipe(
+          Effect.mapError((cause) => SecretAccessError.make({ file: 'config/secrets', cause })),
+        )
 
         const unique = Array.dedupeWith(
           requirements,
@@ -321,6 +350,9 @@ export const SecretLive = Layer.effect(
           const generator = definition.generator ?? defaultSecretGenerator
           const value = yield* generator(definition, requirement.locator).pipe(
             Effect.provide(generationContext),
+            Effect.mapError((cause) =>
+              SecretAccessError.make({ file: secretFile(requirement.locator), cause }),
+            ),
           )
           const file = secretFile(requirement.locator)
           const values: Record<string, string> = valuesByFile.get(file)?.values ?? {}

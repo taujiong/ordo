@@ -4,7 +4,7 @@ import * as Effect from 'effect/Effect'
 import { Host } from '#/models/host.ts'
 import { User } from '#/models/user.ts'
 import { HostService } from '#/services/host.ts'
-import type { HostNotFoundError, HostResolutionError } from '#/services/host.ts'
+import type { HostError, HostNotFoundError } from '#/services/host.ts'
 import { ManifestInvalid, ManifestService } from '#/services/manifest.ts'
 import type { ManifestApi } from '#/services/manifest.ts'
 import { makeHostLayer, makeManifest, validManifest } from '#/test-support.ts'
@@ -19,7 +19,7 @@ const resolveHost = (name: string, manifest: ManifestApi = makeManifest()) =>
     Effect.provide(makeHostLayer(manifest)),
   )
 
-const expectHostNotFound = (error: HostResolutionError): HostNotFoundError => {
+const expectHostNotFound = (error: HostError): HostNotFoundError => {
   if (error._tag !== 'HostNotFoundError') {
     throw new Error(`expected HostNotFoundError, got ${error._tag}`)
   }
@@ -50,14 +50,19 @@ it.effect('reports an unknown host with the known host names', () =>
   }),
 )
 
-it.effect('propagates a manifest failure unchanged', () => {
+it.effect('wraps a manifest failure with the host name and cause', () => {
   const failure = ManifestInvalid.make({ path: '/repo/config/manifest.json', reason: 'invalid' })
   const manifest = ManifestService.of({ resolveManifest: Effect.fail(failure) })
 
   return Effect.gen(function* () {
     const error = yield* resolveHost('intel-nixos', manifest).pipe(Effect.flip)
 
-    expect(error).toBe(failure)
+    expect(error._tag).toBe('HostResolutionError')
+    if (error._tag !== 'HostResolutionError') return
+    expect(error.hostName).toBe('intel-nixos')
+    expect(error.cause).toBe(failure)
+    expect(error.message).toContain("Failed to resolve host 'intel-nixos'")
+    expect(error.message).toContain(failure.message)
   })
 })
 

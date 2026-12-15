@@ -29,9 +29,9 @@ terraform {
 }
 
 locals {
-  manifest = jsondecode(file("${path.module}/../../config/manifest.json"))
+  manifest = jsondecode(file("${path.module}/../../config/tofu.json"))
   hosts    = local.manifest.hosts
-  domain   = local.manifest.static.network.domain
+  domain   = local.manifest.network.domain
 
   # Tailscale assigns one IPv4 address per device. Cloudflare needs that address
   # as the A record content, so a missing or duplicate address fails during plan.

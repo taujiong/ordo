@@ -1,9 +1,7 @@
 {
   lib,
   host,
-  user,
   config,
-  manifest,
   ...
 }:
 {
@@ -17,8 +15,8 @@
         enable = true;
         notifications.mail = {
           enable = config.custom.msmtp.enable;
-          sender = "${host.name}.host@${manifest.static.network.domain}";
-          recipient = user.email;
+          sender = host.mailFrom;
+          recipient = host.user.email;
         };
         # -n standby,q avoids waking idle HDDs on each poll; ignored for NVMe.
         defaults.autodetected = "-a -n standby,q";

@@ -33,6 +33,6 @@ terraform {
 }
 
 locals {
-  manifest = jsondecode(file("${path.module}/../../config/manifest.json"))
-  domain   = local.manifest.static.network.domain
+  manifest = jsondecode(file("${path.module}/../../config/tofu.json"))
+  domain   = local.manifest.network.domain
 }

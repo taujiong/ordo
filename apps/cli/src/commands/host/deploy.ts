@@ -52,6 +52,8 @@ export const deployCommand = Command.make(
 
       const resolvedHost = yield* hostService.resolve(host)
 
+      yield* nixService.generateManifest
+
       const { host: hostRequirements, user: userRequirements } =
         yield* nixService.getSopsSecrets(resolvedHost)
 
@@ -85,15 +87,15 @@ export const deployCommand = Command.make(
 
     return [
       {
-        command: `${command} intel-nixos`,
-        description: 'Deploy the configuration of a host',
+        command: `${command} example-host`,
+        description: 'Deploy the configuration of a registered host',
       },
       {
-        command: `${command} intel-nixos -- --dry-activate`,
+        command: `${command} example-host -- --dry-activate`,
         description: 'Preview a host activation with deploy-rs',
       },
       {
-        command: `${command} intel-nixos -- -- --impure`,
+        command: `${command} example-host -- -- --impure`,
         description: 'Pass Nix build arguments after the deploy-rs separator',
       },
     ]

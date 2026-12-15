@@ -21,7 +21,12 @@ pre-commit:
         - 'pnpm-workspace.yaml'
         - 'tsconfig.base.json'
     validate-tofu:
-      run: for stage in opentofu/*/; do tofu -chdir="$stage" validate || exit 1; done
+      run: |
+        if [ -f config/manifest.yaml ]; then
+          for stage in opentofu/*/; do
+            ordo tofu "$(basename "$stage")" validate || exit 1
+          done
+        fi
       glob:
         - 'opentofu/**/*.tf'
         - 'opentofu/**/*.tfvars'

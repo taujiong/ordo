@@ -1,7 +1,6 @@
 {
   lib,
-  pkgs,
-  user,
+  host,
   config,
   manifest,
   ...
@@ -12,12 +11,6 @@ in
 {
   options.custom.traefik = {
     enable = lib.mkEnableOption "the ordo-managed Traefik service";
-
-    dynamicConfigOptions = lib.mkOption {
-      type = (pkgs.formats.toml { }).type;
-      default = { };
-      description = "Traefik dynamic configuration.";
-    };
   };
 
   config = lib.mkIf config.custom.traefik.enable {
@@ -32,16 +25,15 @@ in
           };
           api.dashboard = true;
           certificatesresolvers.cloudflare.acme = {
-            email = user.email;
+            email = host.user.email;
             dnschallenge.provider = "cloudflare";
           };
         };
-        dynamicConfigOptions = lib.recursiveUpdate config.custom.traefik.dynamicConfigOptions {
-          http.routers.traefik = {
-            rule = "Host(`traefik.${manifest.static.network.domain}`)";
-            service = "api@internal";
-            entrypoints = [ "https" ];
-          };
+        # The module system merges this with the generated and service-owned routers.
+        dynamicConfigOptions.http.routers.traefik = {
+          rule = "Host(`traefik.${manifest.static.network.domain}`)";
+          service = "api@internal";
+          entrypoints = [ "https" ];
         };
       };
     };

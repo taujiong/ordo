@@ -71,6 +71,50 @@ it.effect('UserSchema rejects invalid authorized user keys', () =>
   }),
 )
 
-it('User exposes its name', () => {
-  expect(new User('alice').name).toBe('alice')
+it('User.fromManifest resolves authorized keys and deduplicates them', () => {
+  const user = User.fromManifest(
+    'alice',
+    {
+      email: 'alice@example.com',
+      sshPublicKey: SSH_KEY,
+      authorizedUsers: ['bob', 'alice'],
+    },
+    {
+      alice: {
+        email: 'alice@example.com',
+        sshPublicKey: SSH_KEY,
+        authorizedUsers: ['bob'],
+      },
+      bob: {
+        email: 'bob@example.com',
+        sshPublicKey: `${SSH_KEY} bob@example.com`,
+        authorizedUsers: [],
+      },
+    },
+  )
+
+  expect(user.person).toBe('alice')
+  expect(user.name).toBe('alice')
+  expect(user.email).toBe('alice@example.com')
+  expect(user.sshPublicKey).toBe(SSH_KEY)
+  expect(user.authorizedSshKeys).toEqual([SSH_KEY, `${SSH_KEY} bob@example.com`])
+})
+
+it('User.withOverrides applies account and contact overrides', () => {
+  const base = User.fromManifest(
+    'alice',
+    {
+      email: 'alice@example.com',
+      sshPublicKey: SSH_KEY,
+      authorizedUsers: [],
+    },
+    {},
+  )
+  const overridden = base.withOverrides({ name: 'alice-corp', email: 'corp@example.com' })
+
+  expect(overridden.person).toBe('alice')
+  expect(overridden.name).toBe('alice-corp')
+  expect(overridden.email).toBe('corp@example.com')
+  expect(overridden.sshPublicKey).toBe(SSH_KEY)
+  expect(overridden.authorizedSshKeys).toEqual([SSH_KEY])
 })

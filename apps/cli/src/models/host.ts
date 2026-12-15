@@ -1,52 +1,49 @@
 import * as Effect from 'effect/Effect'
+import * as Option from 'effect/Option'
 import * as Predicate from 'effect/Predicate'
+import * as Record from 'effect/Record'
 import * as Schema from 'effect/Schema'
 import * as SchemaGetter from 'effect/SchemaGetter'
 import type * as SchemaIssue from 'effect/SchemaIssue'
 
-import { DarwinSchema, HomeManagerSchema, NixOSSchema } from '#/models/nix.ts'
+import {
+  NixDarwinConfigurationSchema,
+  NixDarwinSystemsSchema,
+  NixHomeManagerConfigurationSchema,
+  NixLinuxConfigurationSchema,
+  NixLinuxSystemsSchema,
+  NixSupportedSystemsSchema,
+} from '#/blueprints/nix.ts'
 import type { User } from '#/models/user.ts'
 import { EmailSchema, UserNameSchema } from '#/utils/common-schemas.ts'
 
-const DARWIN_SYSTEMS = ['aarch64-darwin'] as const
-const LINUX_SYSTEMS = ['aarch64-linux', 'x86_64-linux'] as const
-
-const SUPPORTED_SYSTEMS = [...DARWIN_SYSTEMS, ...LINUX_SYSTEMS] as const
-
-const LinuxSystemsSchema = Schema.Literals(LINUX_SYSTEMS)
-const DarwinSystemsSchema = Schema.Literals(DARWIN_SYSTEMS)
-const SupportedSystemsSchema = Schema.Literals(SUPPORTED_SYSTEMS)
-
-/** The host's user selection stored in `config/manifest.json`. */
+/** The host's user selection stored in `config/manifest.yaml`. */
 export const HostUserSpecSchema = Schema.Struct({
   person: UserNameSchema,
   name: Schema.optional(UserNameSchema),
   email: Schema.optional(EmailSchema),
-  nixHomeConfigurations: HomeManagerSchema,
+  nixHomeConfigurations: NixHomeManagerConfigurationSchema,
 })
 
-export type HostUserSpec = typeof HostUserSpecSchema.Type
-
 const LinuxHostSchema = Schema.Struct({
-  system: LinuxSystemsSchema,
-  nixSystemConfigurations: NixOSSchema,
+  system: NixLinuxSystemsSchema,
+  nixHostConfigurations: NixLinuxConfigurationSchema,
   user: HostUserSpecSchema,
 })
 
 const DarwinHostSchema = Schema.Struct({
-  system: DarwinSystemsSchema,
-  nixSystemConfigurations: DarwinSchema,
+  system: NixDarwinSystemsSchema,
+  nixHostConfigurations: NixDarwinConfigurationSchema,
   user: HostUserSpecSchema,
 })
 
 /** The platform-independent host fields, used when `system` is unsupported. */
 const HostBaseSchema = Schema.Struct({
-  system: SupportedSystemsSchema,
+  system: NixSupportedSystemsSchema,
   user: HostUserSpecSchema,
 })
 
 const HostUnionSchema = Schema.Union([LinuxHostSchema, DarwinHostSchema])
-
 export type HostData = typeof HostUnionSchema.Type
 
 /**
@@ -58,14 +55,14 @@ const decodeHost = (input: unknown): Effect.Effect<HostData, SchemaIssue.Issue> 
   const system = Predicate.isObject(input) ? input['system'] : undefined
   const options = { errors: 'all', onExcessProperty: 'error' } as const
 
-  if (Schema.is(LinuxSystemsSchema)(system)) {
+  if (Schema.is(NixLinuxSystemsSchema)(system)) {
     return Schema.decodeUnknownEffect(
       LinuxHostSchema,
       options,
     )(input).pipe(Effect.mapError((error) => error.issue))
   }
 
-  if (Schema.is(DarwinSystemsSchema)(system)) {
+  if (Schema.is(NixDarwinSystemsSchema)(system)) {
     return Schema.decodeUnknownEffect(
       DarwinHostSchema,
       options,
@@ -83,7 +80,7 @@ const decodeHost = (input: unknown): Effect.Effect<HostData, SchemaIssue.Issue> 
 }
 
 /**
- * A host record stored in `config/manifest.json`. The system selects the Nix
+ * A host record stored in `config/manifest.yaml`. The system selects the Nix
  * domain, so a host can only carry the options its platform actually declares.
  *
  * Decoding selects the platform schema from `system` first, so an invalid host
@@ -92,38 +89,43 @@ const decodeHost = (input: unknown): Effect.Effect<HostData, SchemaIssue.Issue> 
 export const HostSchema = Schema.Unknown.pipe(
   Schema.decodeTo(HostUnionSchema, {
     decode: SchemaGetter.transformEffect(decodeHost),
-    encode: SchemaGetter.transform((host: HostData) => host as unknown),
+    encode: SchemaGetter.transform((host: unknown) => host as typeof HostUnionSchema.Encoded),
   }),
 )
 
-/** A decoded host. Expose additional fields through getters when a consumer needs them. */
+/** A decoded host with its user resolved against the user registry. */
 export class Host {
   private readonly data: HostData
   private readonly nameValue: string
   private readonly userValue: User
 
-  constructor(name: string, data: HostData, user: User) {
+  private constructor(name: string, data: HostData, user: User) {
     this.nameValue = name
     this.data = data
     this.userValue = user
+  }
+
+  static fromManifest(name: string, data: HostData, users: Readonly<Record<string, User>>): Host {
+    const person = Option.getOrThrow(Record.get(users, data.user.person))
+    const user = person.withOverrides({ name: data.user.name, email: data.user.email })
+
+    return new Host(name, data, user)
   }
 
   get name(): string {
     return this.nameValue
   }
 
-  get isDarwin(): boolean {
-    return Schema.is(DarwinSystemsSchema)(this.data.system)
+  get system(): HostData['system'] {
+    return this.data.system
   }
 
-  /** The flake output that holds this host's system configuration. */
-  get nixSystemConfigurationAttr(): 'nixosConfigurations' | 'darwinConfigurations' {
-    return this.isDarwin ? 'darwinConfigurations' : 'nixosConfigurations'
+  get nixHostConfigurations(): HostData['nixHostConfigurations'] {
+    return this.data.nixHostConfigurations
   }
 
-  /** The resolved Linux login account: the explicit override or the person. */
-  get accountName(): string {
-    return this.data.user.name ?? this.data.user.person
+  get nixHomeConfigurations(): HostData['user']['nixHomeConfigurations'] {
+    return this.data.user.nixHomeConfigurations
   }
 
   get user(): User {

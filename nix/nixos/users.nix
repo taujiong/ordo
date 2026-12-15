@@ -1,7 +1,7 @@
-{ user, ... }:
+{ host, ... }:
 {
-  users.users.${user.name} = {
-    description = "${user.name} <${user.email}>";
+  users.users.${host.user.name} = {
+    description = "${host.user.name} <${host.user.email}>";
     isNormalUser = true;
     extraGroups = [ "wheel" ];
   };

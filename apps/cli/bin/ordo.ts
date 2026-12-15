@@ -21,12 +21,14 @@ const WorkspaceLayer = Layer.provideMerge(
   Layer.provideMerge(CommandRunnerLive, NodeServices.layer),
 )
 
-const NixLayer = Layer.provideMerge(NixLive, WorkspaceLayer)
+const ManifestLayer = Layer.provideMerge(ManifestLive, WorkspaceLayer)
 
-const CoreLayer = Layer.provideMerge(SecretLive, NixLayer)
+const SecretLayer = Layer.provideMerge(SecretLive, ManifestLayer)
 
-const ManifestLayer = Layer.provideMerge(ManifestLive, Layer.provideMerge(TofuLive, CoreLayer))
+const NixLayer = Layer.provideMerge(NixLive, SecretLayer)
 
-const AppLayer = Layer.provideMerge(HostLive, ManifestLayer)
+const TofuLayer = Layer.provideMerge(TofuLive, NixLayer)
+
+const AppLayer = Layer.provideMerge(HostLive, TofuLayer)
 
 NodeRuntime.runMain(Command.run(program, { version: pkg.version }).pipe(Effect.provide(AppLayer)))

@@ -11,11 +11,26 @@ import * as Schema from 'effect/Schema'
 
 import type { Host } from '#/models/host.ts'
 import { Manifest } from '#/models/manifest.ts'
+import type { ManifestData } from '#/models/manifest.ts'
 import { CommandRunError, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
-import { NixLive, NixPrepareError, NixService, SopsDiscoveryError } from '#/services/nix.ts'
+import { ManifestInvalid, ManifestService } from '#/services/manifest.ts'
+import {
+  NixLive,
+  NixManifestError,
+  NixPrepareError,
+  NixService,
+  SopsDiscoveryError,
+} from '#/services/nix.ts'
 import { WorkspaceNotFound, WorkspaceService } from '#/services/workspace.ts'
-import { darwinHost, makeRunnerRun, makeWorkspace, validManifest } from '#/test-support.ts'
+import {
+  darwinHost,
+  makeManifest,
+  makeRunnerRun,
+  makeWorkspace,
+  nixosHost,
+  validManifest,
+} from '#/test-support.ts'
 import type { RunnerCall } from '#/test-support.ts'
 
 const TestFileSystemLayer = Layer.mergeAll(NodeFileSystem.layer, Path.layer)
@@ -33,14 +48,17 @@ const deploymentFixture = {
   'nix/flake.lock': flakeLock,
   'nix/lib.nix': '{ }\n',
   'nix/common/test.nix': '{ }\n',
-  'config/manifest.json': '{ "default": true }\n',
+  'config/manifest.yaml': 'home: { timeZone: UTC }\n',
   'config/hosts/example/default.nix': '{ }\n',
+  'config/hosts/example/host.json': '{ }\n',
+  'config/homes/alice@example.json': '{ }\n',
 }
 
 const provideNix =
   (
     root: Effect.Effect<string, WorkspaceNotFound>,
     runner: CommandRunnerApi = makeRunnerRun(() => Effect.die('unused')),
+    manifest = makeManifest(),
   ) =>
   <A, E, R>(program: Effect.Effect<A, E, R>) =>
     program.pipe(
@@ -52,6 +70,7 @@ const provideNix =
             Layer.mergeAll(
               Layer.succeed(WorkspaceService, makeWorkspace(root)),
               Layer.succeed(CommandRunner, runner),
+              Layer.succeed(ManifestService, manifest),
             ),
           ),
         ),
@@ -137,8 +156,10 @@ it.effect('prepares a flattened, self-contained flake root', () =>
           exists('flake.lock'),
           exists('lib.nix'),
           exists('common/test.nix'),
-          exists('config/manifest.json'),
+          exists('config/manifest.yaml'),
           exists('config/hosts/example/default.nix'),
+          exists('config/hosts/example/host.json'),
+          exists('config/homes/alice@example.json'),
           exists('nix'),
         ],
         { concurrency: 1 },
@@ -152,7 +173,7 @@ it.effect('prepares a flattened, self-contained flake root', () =>
       )
 
       expect(prepared).toContain('ordo-nix-')
-      expect(layout).toEqual([true, true, true, true, true, true, false])
+      expect(layout).toEqual([true, true, true, true, true, true, true, true, false])
       expect(preparedFlakeNix).toBe(flakeNix)
       expect(preparedFlakeLock).toBe(flakeLock)
     }),
@@ -174,7 +195,7 @@ it.effect('removes the prepared tree when its scope closes', () =>
 it.effect('reports a missing deployment flake lock', () =>
   withFixture({
     'nix/flake.nix': flakeNix,
-    'config/manifest.json': '{}\n',
+    'config/manifest.yaml': '{}\n',
   })((root) =>
     Effect.gen(function* () {
       const error = yield* prepareTree(root).pipe(Effect.flip)
@@ -212,6 +233,273 @@ it.effect('reports a workspace resolution failure', () => {
     expect(error.message).toContain('boom')
   }).pipe(
     provideNix(Effect.fail(failure)),
+    // NodeFileSystem has no scoped resources, so building it per test is safe.
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide
+    Effect.provide(TestFileSystemLayer),
+  )
+})
+
+it.effect('generates the manifest metadata and the host and home modules', () =>
+  withFixture({
+    'config/manifest.yaml': 'home: { timeZone: UTC }\n',
+    'config/nix.json': '{}\n',
+  })((root) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const nix = yield* NixService
+      const file = yield* nix.generateManifest
+      yield* nix.generateManifest
+      const read = (relative: string) =>
+        fileSystem.readFileString(path.join(root, 'config', relative))
+      const parse = (text: string) => JSON.parse(text)
+
+      const nixJson = parse(yield* read('nix.json'))
+      const linuxHost = parse(yield* read('hosts/intel-nixos/host.json'))
+      const darwinHost = parse(yield* read('hosts/m1-mac/host.json'))
+      const home = parse(yield* read('homes/alice@intel-nixos.json'))
+
+      expect(file).toBe(path.join(root, 'config/nix.json'))
+      expect(Object.keys(nixJson)).toEqual(['home', 'static', 'hosts'])
+      expect(nixJson.hosts['intel-nixos']).toEqual({
+        name: 'intel-nixos',
+        system: 'x86_64-linux',
+        fqdn: 'intel-nixos.host.example.com',
+        mailFrom: 'intel-nixos.host@example.com',
+        user: {
+          person: 'alice',
+          name: 'alice',
+          email: 'alice@example.com',
+          sshPublicKey:
+            'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com',
+          authorizedSshKeys: [
+            'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com',
+          ],
+        },
+      })
+      expect(nixJson).not.toHaveProperty('nixosConfigurations')
+      expect(nixJson).not.toHaveProperty('darwinConfigurations')
+      expect(nixJson).not.toHaveProperty('users')
+      expect(linuxHost).toEqual({
+        custom: {
+          msmtp: { enable: true },
+          openssh: { enable: true },
+          postgresql: { enable: false },
+          smartd: { enable: true },
+          tailscale: { enable: true, advertiseExitNode: true },
+          traefik: { enable: false },
+          vaultwarden: { enable: false },
+        },
+      })
+      expect(darwinHost).toEqual({
+        custom: {
+          openssh: { enable: true },
+          tailscale: { enable: true, advertiseExitNode: true },
+          traefik: { enable: false },
+        },
+      })
+      expect(home).toEqual({ custom: { nix: { injectAccessTokens: true } } })
+    }).pipe(provideNix(Effect.succeed(root))),
+  ),
+)
+
+it.effect('passes the traefik dynamic config through the host module', () => {
+  const dynamicConfigOptions = {
+    http: {
+      routers: {
+        hello: {
+          rule: 'Host(`hello.example.com`)',
+          service: 'hello',
+          entrypoints: ['https'] as const,
+        },
+      },
+      services: {
+        hello: {
+          loadbalancer: { servers: [{ url: 'http://127.0.0.1:8080' }] },
+        },
+      },
+    },
+  }
+
+  const linux = nixosHost('alice')
+  const darwin = darwinHost('alice')
+  const data: ManifestData = {
+    ...validManifest,
+    hosts: {
+      'intel-nixos': {
+        ...linux,
+        nixHostConfigurations: {
+          ...linux.nixHostConfigurations,
+          custom: { ...linux.nixHostConfigurations.custom, traefik: { enable: true } },
+          services: { traefik: { dynamicConfigOptions } },
+        },
+      },
+      'm1-mac': {
+        ...darwin,
+        nixHostConfigurations: {
+          ...darwin.nixHostConfigurations,
+          custom: { ...darwin.nixHostConfigurations.custom, traefik: { enable: true } },
+          services: { traefik: { dynamicConfigOptions } },
+        },
+      },
+    },
+  }
+
+  return withFixture({
+    'config/manifest.yaml': 'home: { timeZone: UTC }\n',
+  })((root) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const nix = yield* NixService
+      yield* nix.generateManifest
+      const read = (relative: string) =>
+        fileSystem.readFileString(path.join(root, 'config', relative))
+
+      const linuxHost = JSON.parse(yield* read('hosts/intel-nixos/host.json'))
+      const darwinHost = JSON.parse(yield* read('hosts/m1-mac/host.json'))
+
+      expect(linuxHost.custom.traefik).toEqual({ enable: true })
+      expect(linuxHost.custom).not.toHaveProperty('traefik.dynamicConfigOptions')
+      expect(linuxHost.services).toEqual({ traefik: { dynamicConfigOptions } })
+      expect(darwinHost.custom.traefik).toEqual({ enable: true })
+      expect(darwinHost.services).toEqual({ traefik: { dynamicConfigOptions } })
+    }).pipe(provideNix(Effect.succeed(root), undefined, makeManifest(data))),
+  )
+})
+
+it.effect('writes an empty traefik dynamic config when enabled without options', () => {
+  const linux = nixosHost('alice')
+  const data: ManifestData = {
+    ...validManifest,
+    hosts: {
+      ...validManifest.hosts,
+      'intel-nixos': {
+        ...linux,
+        nixHostConfigurations: {
+          ...linux.nixHostConfigurations,
+          custom: { ...linux.nixHostConfigurations.custom, traefik: { enable: true } },
+        },
+      },
+    },
+  }
+
+  return withFixture({
+    'config/manifest.yaml': 'home: { timeZone: UTC }\n',
+  })((root) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const nix = yield* NixService
+      yield* nix.generateManifest
+      const host = JSON.parse(
+        yield* fileSystem.readFileString(path.join(root, 'config/hosts/intel-nixos/host.json')),
+      )
+
+      expect(host.services).toEqual({ traefik: { dynamicConfigOptions: {} } })
+    }).pipe(provideNix(Effect.succeed(root), undefined, makeManifest(data))),
+  )
+})
+
+it.effect('expands default router entrypoints in the generated host module', () => {
+  const linux = nixosHost('alice')
+  const data = {
+    ...validManifest,
+    hosts: {
+      ...validManifest.hosts,
+      'intel-nixos': {
+        ...linux,
+        nixHostConfigurations: {
+          ...linux.nixHostConfigurations,
+          custom: { ...linux.nixHostConfigurations.custom, traefik: { enable: true } },
+          services: {
+            traefik: {
+              dynamicConfigOptions: {
+                http: {
+                  routers: { hello: { rule: 'Host(`hello.example.com`)', service: 'hello' } },
+                  services: {},
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  }
+
+  return withFixture({
+    'config/manifest.yaml': 'home: { timeZone: UTC }\n',
+  })((root) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const nix = yield* NixService
+      yield* nix.generateManifest
+      const host = JSON.parse(
+        yield* fileSystem.readFileString(path.join(root, 'config/hosts/intel-nixos/host.json')),
+      )
+
+      expect(host.services.traefik.dynamicConfigOptions).toEqual({
+        http: {
+          routers: {
+            hello: { rule: 'Host(`hello.example.com`)', service: 'hello', entrypoints: ['https'] },
+          },
+          services: {},
+        },
+      })
+    }).pipe(provideNix(Effect.succeed(root), undefined, makeManifest(data))),
+  )
+})
+
+it.effect('passes the home custom surface through the home module', () => {
+  const linux = nixosHost('alice')
+  const data: ManifestData = {
+    ...validManifest,
+    hosts: {
+      'intel-nixos': {
+        ...linux,
+        user: {
+          ...linux.user,
+          nixHomeConfigurations: { custom: { nix: { injectAccessTokens: false } } },
+        },
+      },
+      'm1-mac': darwinHost('alice'),
+    },
+  }
+
+  return withFixture({
+    'config/manifest.yaml': 'home: { timeZone: UTC }\n',
+  })((root) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const nix = yield* NixService
+      yield* nix.generateManifest
+      const home = JSON.parse(
+        yield* fileSystem.readFileString(path.join(root, 'config/homes/alice@intel-nixos.json')),
+      )
+
+      expect(home).toEqual({ custom: { nix: { injectAccessTokens: false } } })
+    }).pipe(provideNix(Effect.succeed(root), undefined, makeManifest(data))),
+  )
+})
+
+it.effect('wraps a manifest failure as NixManifestError', () => {
+  const failure = ManifestInvalid.make({
+    path: '/repo/config/manifest.yaml',
+    reason: 'invalid',
+  })
+  const manifest = ManifestService.of({ resolveManifest: Effect.fail(failure) })
+
+  return Effect.gen(function* () {
+    const nix = yield* NixService
+    const error = yield* nix.generateManifest.pipe(Effect.flip)
+
+    expect(error).toBeInstanceOf(NixManifestError)
+    expect(error.message).toContain('The Nix manifest could not be generated')
+    expect(error.message).toContain('invalid')
+  }).pipe(
+    provideNix(Effect.succeed('/repo'), undefined, manifest),
     // NodeFileSystem has no scoped resources, so building it per test is safe.
     // oxlint-disable-next-line effecttsgo/strict-effect-provide
     Effect.provide(TestFileSystemLayer),

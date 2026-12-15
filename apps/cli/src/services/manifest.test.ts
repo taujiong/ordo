@@ -6,7 +6,7 @@ import * as Layer from 'effect/Layer'
 import * as Option from 'effect/Option'
 import * as Path from 'effect/Path'
 import * as PlatformError from 'effect/PlatformError'
-import * as Schema from 'effect/Schema'
+import { stringify } from 'yaml'
 
 import type { ManifestData } from '#/models/manifest.ts'
 import { ManifestService, ManifestLive } from '#/services/manifest.ts'
@@ -14,7 +14,7 @@ import type { ManifestError, ManifestInvalid } from '#/services/manifest.ts'
 import { WorkspaceNotFound, WorkspaceService } from '#/services/workspace.ts'
 import { makeWorkspace, nixosHost, validManifest } from '#/test-support.ts'
 
-const MANIFEST_PATH = '/repo/config/manifest.json'
+const MANIFEST_PATH = '/repo/config/manifest.yaml'
 
 type ManifestReadError = ManifestError
 
@@ -57,14 +57,11 @@ const BaseLayer = Layer.mergeAll(
 const FileSystemProvided = Layer.provideMerge(FileSystemLive, BaseLayer)
 const TestLayer = Layer.provideMerge(ManifestLive, FileSystemProvided)
 
-const toJsonString = (value: unknown): Effect.Effect<string> =>
-  Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(value).pipe(Effect.orDie)
+const toYamlString = (value: unknown): string => stringify(value)
 
-const readManifest = (harness: HarnessApi, manifest: ManifestData = validManifest) =>
-  Effect.gen(function* () {
-    const text = yield* toJsonString(manifest)
-    readText(harness, text)
-  })
+const readManifest = (harness: HarnessApi, manifest: ManifestData = validManifest) => {
+  readText(harness, toYamlString(manifest))
+}
 
 const readText = (harness: HarnessApi, text: string): void => {
   harness.readFileString = (path) =>
@@ -98,8 +95,7 @@ const expectManifestInvalid = (error: ManifestReadError): ManifestInvalid => {
 const expectSchemaInvalid = (manifest: unknown, description: string) =>
   Effect.gen(function* () {
     const harness = yield* Harness
-    const text = yield* toJsonString(manifest)
-    readText(harness, text)
+    readText(harness, toYamlString(manifest))
 
     const manifestService = yield* ManifestService
     const error = yield* manifestService.resolveManifest.pipe(Effect.flip)
@@ -109,10 +105,10 @@ const expectSchemaInvalid = (manifest: unknown, description: string) =>
   })
 
 it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
-  it.effect('reads and sorts the host names from config/manifest.json', () =>
+  it.effect('reads and sorts the host names from config/manifest.yaml', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
-      yield* readManifest(harness)
+      readManifest(harness)
 
       const manifestService = yield* ManifestService
       const manifest = yield* manifestService.resolveManifest
@@ -125,7 +121,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
   it.effect('reads the manifest only once per layer', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
-      yield* readManifest(harness)
+      readManifest(harness)
 
       const manifestService = yield* ManifestService
       const first = yield* manifestService.resolveManifest
@@ -142,14 +138,14 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
   it.effect('resolves a host and reports an unknown host as empty', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
-      yield* readManifest(harness)
+      readManifest(harness)
 
       const manifestService = yield* ManifestService
       const manifest = yield* manifestService.resolveManifest
       const found = manifest.resolveHost('m1-mac')
       const missing = manifest.resolveHost('missing')
 
-      expect(Option.getOrThrow(found).isDarwin).toBe(true)
+      expect(Option.getOrThrow(found).system).toBe('aarch64-darwin')
       expect(Option.isNone(missing)).toBe(true)
     }),
   )
@@ -157,7 +153,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
   it.effect('accepts an empty host registry', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
-      yield* readManifest(harness, { ...validManifest, hosts: {} })
+      readManifest(harness, { ...validManifest, hosts: {} })
 
       const manifestService = yield* ManifestService
       const manifest = yield* manifestService.resolveManifest
@@ -166,10 +162,10 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
     }),
   )
 
-  it.effect('reports malformed JSON as ManifestInvalid', () =>
+  it.effect('reports malformed YAML as ManifestInvalid', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
-      readText(harness, 'not json')
+      readText(harness, 'not: [yaml')
 
       const manifestService = yield* ManifestService
       const error = yield* manifestService.resolveManifest.pipe(Effect.flip)
@@ -182,7 +178,7 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
   it.effect('reports schema issues with manifest paths', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
-      yield* readManifest(harness, { ...validManifest, home: { timeZone: 'Mars/Olympus' } })
+      readManifest(harness, { ...validManifest, home: { timeZone: 'Mars/Olympus' } })
 
       const manifestService = yield* ManifestService
       const error = yield* manifestService.resolveManifest.pipe(Effect.flip)

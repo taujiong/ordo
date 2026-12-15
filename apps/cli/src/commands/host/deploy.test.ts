@@ -7,7 +7,12 @@ import { deployCommand } from '#/commands/host/deploy.ts'
 import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
 import type { ManifestApi } from '#/services/manifest.ts'
-import { NixPrepareError, NixService, SopsDiscoveryError } from '#/services/nix.ts'
+import {
+  NixManifestError,
+  NixPrepareError,
+  NixService,
+  SopsDiscoveryError,
+} from '#/services/nix.ts'
 import type { NixApi } from '#/services/nix.ts'
 import { SecretAccessError, SecretService } from '#/services/secret.ts'
 import type { SecretApi, SecretRequirement } from '#/services/secret.ts'
@@ -80,6 +85,10 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
           discoveryCalls.push({ host: host.name })
           return { host: [hostRequirement], user: [userRequirement] }
         }),
+      Effect.sync(() => {
+        events.push('generateManifest')
+        return '/repo/config/nix.json'
+      }),
     )
     const secret = makeSecret(
       () => Effect.die('the secret service must not decrypt'),
@@ -105,7 +114,13 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
       Effect.gen(function* () {
         yield* runDeploy(['intel-nixos'])
 
-        expect(events).toEqual(['getSopsSecrets', 'ensure', 'prepare', 'deploy'])
+        expect(events).toEqual([
+          'generateManifest',
+          'getSopsSecrets',
+          'ensure',
+          'prepare',
+          'deploy',
+        ])
         expect(discoveryCalls).toEqual([{ host: 'intel-nixos' }])
         expect(ensureCalls).toEqual([[hostRequirement, userRequirement]])
         expect(deployCalls).toHaveLength(1)
@@ -195,6 +210,37 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
           "Host 'sneaky' is not registered. Known hosts: intel-nixos, m1-mac.",
         )
+        expect(calls).toHaveLength(0)
+      }),
+    )
+  })
+
+  it.effect('does not discover when generating the manifest fails', () => {
+    const calls: RunnerCall[] = []
+    const events: string[] = []
+    const failure = NixManifestError.make({ cause: new Error('boom') })
+    const nix = makeNix(
+      Effect.die('prepare must not run'),
+      () => {
+        events.push('getSopsSecrets')
+        return Effect.die('discovery must not run')
+      },
+      Effect.fail(failure),
+    )
+
+    return withCliServices(
+      recordExecute(calls),
+      makeManifest(),
+      nix,
+    )(
+      Effect.gen(function* () {
+        const error = yield* runDeploy(['intel-nixos']).pipe(Effect.flip)
+
+        expectUserError(error)
+        expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
+          'The Nix manifest could not be generated',
+        )
+        expect(events).toEqual([])
         expect(calls).toHaveLength(0)
       }),
     )

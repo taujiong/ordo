@@ -1,8 +1,8 @@
-{ user, ... }:
+{ host, ... }:
 {
   # Activation runs as root; user defaults are written to this user's ~/Library/Preferences.
   # Omitting it fails the requiresPrimaryUser assertion for those defaults.
-  system.primaryUser = user.name;
+  system.primaryUser = host.user.name;
 
   system.defaults = {
     ".GlobalPreferences" = {

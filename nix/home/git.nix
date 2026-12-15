@@ -1,5 +1,5 @@
 {
-  user,
+  host,
   config,
   ...
 }:
@@ -20,7 +20,7 @@
           date = "format-local:%Y-%m-%d %H:%M:%S";
         };
         user = {
-          inherit (user) email name;
+          inherit (host.user) email name;
         };
       };
     };

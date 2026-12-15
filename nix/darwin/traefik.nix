@@ -1,12 +1,11 @@
 {
   lib,
+  host,
   pkgs,
-  user,
   config,
   ...
 }:
 let
-  cfg = config.custom.traefik;
   format = pkgs.formats.toml { };
   dataDir = "/var/lib/traefik";
   port = 443;
@@ -18,20 +17,22 @@ let
       http.tls.certresolver = "cloudflare";
     };
     certificatesResolvers.cloudflare.acme = {
-      email = user.email;
+      email = host.user.email;
       storage = "${dataDir}/acme.json";
       dnschallenge.provider = "cloudflare";
     };
     providers.file.filename = "/etc/traefik/dynamic.toml";
   };
 
-  dynamicConfigFile = format.generate "traefik-dynamic.toml" cfg.dynamicConfigOptions;
+  dynamicConfigFile = format.generate "traefik-dynamic.toml" config.services.traefik.dynamicConfigOptions;
 in
 {
-  options.custom.traefik = {
-    enable = lib.mkEnableOption "the ordo-managed Traefik service";
+  options = {
+    custom.traefik = {
+      enable = lib.mkEnableOption "the ordo-managed Traefik service";
+    };
 
-    dynamicConfigOptions = lib.mkOption {
+    services.traefik.dynamicConfigOptions = lib.mkOption {
       description = "Dynamic configuration for Traefik.";
       type = format.type;
       default = { };
@@ -44,7 +45,7 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf config.custom.traefik.enable {
     environment.etc = {
       "traefik/traefik.toml".source = staticConfigFile;
       "traefik/dynamic.toml".source = dynamicConfigFile;

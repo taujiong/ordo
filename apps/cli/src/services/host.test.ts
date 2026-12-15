@@ -33,7 +33,6 @@ it.effect('resolves a known host to a complete Host', () =>
 
     expect(host).toBeInstanceOf(Host)
     expect(host.name).toBe('intel-nixos')
-    expect(host.accountName).toBe('alice')
     expect(host.user).toBeInstanceOf(User)
     expect(host.user.name).toBe('alice')
   }),
@@ -51,7 +50,7 @@ it.effect('reports an unknown host with the known host names', () =>
 )
 
 it.effect('wraps a manifest failure with the host name and cause', () => {
-  const failure = ManifestInvalid.make({ path: '/repo/config/manifest.json', reason: 'invalid' })
+  const failure = ManifestInvalid.make({ path: '/repo/config/manifest.yaml', reason: 'invalid' })
   const manifest = ManifestService.of({ resolveManifest: Effect.fail(failure) })
 
   return Effect.gen(function* () {

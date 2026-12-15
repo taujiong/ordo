@@ -1,14 +1,13 @@
 provider "tailscale" {}
 
-# The manifest decides which hosts advertise an exit node via
-# nixSystemConfigurations.tailscale.advertiseExitNode. The provider only sets enabled
-# routes, so a device that does not advertise them gets no route resource; removing a
-# host from this map disables its exit-node routes on the next apply.
+# The generated tofu.json precomputes the exit nodes from the manifest's
+# services.tailscale settings. The provider only sets enabled routes, so a device
+# that does not advertise them gets no route resource; removing a host from this
+# list disables its exit-node routes on the next apply.
 locals {
   exit_nodes = {
-    for name, host in local.hosts :
-    name => host
-    if host.nixSystemConfigurations.tailscale.advertiseExitNode
+    for name in local.manifest.tailscale.exitNodes :
+    name => local.hosts[name]
   }
 }
 

@@ -126,17 +126,15 @@ const referenceIssues = (data: ManifestData): ReadonlyArray<ManifestIssue> => {
 
 /** Decoded manifest data. Expose additional fields through getters when a consumer needs them. */
 export class Manifest {
+  private readonly data: ManifestData
   private readonly users: Readonly<Record<string, User>>
   private readonly hosts: Readonly<Record<string, Host>>
 
   private constructor(data: ManifestData) {
-    this.users = Record.map(data.users, (_, name) => new User(name))
+    this.data = data
+    this.users = Record.map(data.users, (user, name) => User.fromManifest(name, user, data.users))
     // Reference validation proved every referenced person is a key of users.
-    this.hosts = Record.map(
-      data.hosts,
-      (host, name) =>
-        new Host(name, host, Option.getOrThrow(Record.get(this.users, host.user.person))),
-    )
+    this.hosts = Record.map(data.hosts, (host, name) => Host.fromManifest(name, host, this.users))
   }
 
   static fromUnknown(input: unknown): Effect.Effect<Manifest, ManifestDecodeError> {
@@ -153,6 +151,11 @@ export class Manifest {
           : Effect.succeed(new Manifest(data))
       }),
     )
+  }
+
+  /** The decoded source used by the nix.json and tofu.json renderers. */
+  get source(): ManifestData {
+    return this.data
   }
 
   get hostNames(): ReadonlyArray<string> {

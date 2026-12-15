@@ -10,11 +10,13 @@ Ordo is an agent-driven, declarative build system for a personal homelab:
 
 ## Features
 
-- **Single source of truth.** `config/manifest.json` defines hosts, users, static settings, and Nix service options once and drives Nix, OpenTofu, and the `ordo` CLI.
+- **Single source of truth.** `config/manifest.yaml` defines hosts, users, home and static settings, and service options once and drives Nix, OpenTofu, and the `ordo` CLI.
+- **Generated inputs.** `ordo host deploy` renders `config/nix.json`,
+  `config/hosts/<host>/host.json`, and `config/homes/<person>@<host>.json`; `ordo tofu` renders
+  `config/tofu.json`. All are generated outputs; never edit them by hand.
 - **Agent driven.** The repository documents its own conventions in its `AGENTS.md` files, and `ordo` gives an agent a thin, scriptable interface to Nix and OpenTofu.
 - **Declarative.** Desired state lives in `config/` and `opentofu/`; commands converge the machines to it instead of mutating them by hand.
 - **Reproducible.** Nix flakes and a pnpm workspace pin the toolchain through lockfiles; with the same `config/` inputs, the same repository renders the same environment.
-- **Starting point included.** `config-example/` is a tracked, sanitized configuration with two hosts, two users, and placeholder secrets.
 
 ## Quick Start
 
@@ -23,10 +25,11 @@ Ordo is an agent-driven, declarative build system for a personal homelab:
 - [Nix](https://nix.dev/install-nix) with [flakes](https://nix.dev/concepts/flakes) enabled.
 - [direnv](https://direnv.net/).
 - One of the supported systems: `aarch64-darwin`, `aarch64-linux`, or `x86_64-linux`.
-- `config/` is optional for the dev shell and guest bootstrap. The deployment flake is
-  `nix/flake.nix`; pass `--override-input configRoot path:$PWD/config` (or `config-example`)
-  when you evaluate it directly. `ordo host deploy` prepares a temporary tree from the private
-  `config/`, so it never needs an override.
+
+`config/` is private and Git-ignored. The dev shell and guest bootstrap work without it; a
+deploy needs the author's `config/`. The deployment flake is `nix/flake.nix`; it reads the
+generated `config/nix.json`, and `ordo host deploy` prepares a temporary tree from the private
+`config/`, so it never needs an override.
 
 The devShell provides the rest of the toolchain; use it rather than installing those tools separately.
 
@@ -44,30 +47,99 @@ pnpm bootstrap
 
 ### Configuration
 
-A **guest** starts from the tracked example; an **author** restores the private `config/` tree and initializes the remote OpenTofu backend.
+An **author** restores the private `config/` tree and initializes the remote OpenTofu backend.
+A **guest** can run the dev shell and guest bootstrap but cannot deploy.
 
-`config-example/` is the tracked, sanitized contract sample: two hosts (`intel-nixos`,
-`m1-mac`), two users (`alice`, `bob`), one optional Traefik route, and placeholder secrets. It
-is a valid `configRoot` input for the deployment flake, and a contract change must update it
-in the same change. Every Nix service option is explicit in the manifest: the manifest schema
-has no defaults, so each host lists its full surface.
+`config/manifest.yaml` is the only hand-edited manifest. Each host's `nixHostConfigurations`
+and its user's `nixHomeConfigurations` entries are sparse; the CLI supplies defaults and
+generates the complete Nix and OpenTofu inputs. Host non-service options live under
+`nixHostConfigurations.custom.*` (for example `custom.traefik.enable`), host services under
+`nixHostConfigurations.services.*` (for example `services.traefik.dynamicConfigOptions`), and
+home options under `hosts.<host>.user.nixHomeConfigurations.custom.*`. Defaults:
 
-To start as a guest, copy it once before `config/` exists, then replace the domain, host names, users, SSH keys, age recipients, hardware placeholder, and every secret file. An author skips the copy and keeps the private tree. If you rename a host or user, rename the matching `hosts/<host>/`, `homes/<person>@<host>.nix`, `secrets/hosts/<host>.yaml`, `secrets/users/<person>.yaml`, and `.sops.yaml` creation rule too. The required secret keys are listed in `config-example/README.md`.
+- Linux defaults: `openssh`, `msmtp`, and `smartd` on; `postgresql`, `vaultwarden`,
+  `tailscale`, and `traefik` off.
+- Darwin defaults: `openssh` on; `tailscale` and `traefik` off.
+- Home defaults: `nix.injectAccessTokens` on.
 
-Validate the private tree by evaluating each host's drvPath, for example:
-`nix eval --raw path:$PWD/nix#nixosConfigurations.<host>.config.system.build.toplevel.drvPath`
-with `--override-input configRoot path:$PWD/config`. Use `darwinConfigurations` for a Darwin
-host, and decrypt at least one sops file when you have the matching identity to prove the
-recipients work. `ordo host deploy <host>` checks that the host is registered, discovers and
-ensures the host and user sops secrets by decrypting their files locally and generating
-missing values interactively, then prepares a temporary flake tree with `config/` at
-`./config` and runs deploy-rs there. The check needs a local sops identity that decrypts both
-files, so a fresh machine needs the age key before its first deploy.
+`config/hosts/<host>/default.nix` carries native host settings and imports, including
+`(lib.modules.importJSON ./host.json)` as the last import; the home file
+`config/homes/<person>@<host>.nix` carries native home settings such as `home.stateVersion` and
+is mandatory. `ordo host deploy` writes the generated host module next to it as
+`config/hosts/<host>/host.json` and the generated home module as
+`config/homes/<person>@<host>.json`. If you rename a host or user, rename the matching
+`hosts/<host>/`, `homes/<person>@<host>.nix`, `secrets/hosts/<host>.yaml`,
+`secrets/users/<person>.yaml`, and `.sops.yaml` creation rule too; the next generation writes
+the new JSON files and the old ones can be deleted.
 
-Never commit `config/`, and never put real values or secret plaintext in `config-example/`.
-`config/` being Git-ignored is not encryption: the secret discovery override and the temporary
-deploy tree copy the config into the world-readable Nix store and the remote build closure, so
-every secret file must stay sops ciphertext.
+### Secrets
+
+`config/.sops.yaml` holds the SOPS recipients and creation rules. The Nix sops modules read the
+target identity from `~/.ssh/id_<login>` through `sops.age.sshKeyPaths`, so derive host and user
+recipients from the SSH public key whose private key is installed there:
+
+```bash
+nix shell nixpkgs#ssh-to-age -c ssh-to-age -i ~/.ssh/id_<user>.pub
+```
+
+The OpenTofu stage files are different: `ordo` decrypts the invoked stage's file locally with
+the author's age key, so use that recipient for `secrets/tofu/<stage>.yaml`. The CLI reads that
+local key through `sops` (default `~/.config/sops/age/keys.txt`, or `SOPS_AGE_KEY_FILE`). A
+standalone key from `age-keygen` is not read on a host unless you also add `sops.age.keyFile` or
+`sops.age.keyCmd`.
+
+`ordo host deploy` discovers the host and user sops keys by evaluating the Nix declarations and
+generates missing or empty values interactively. Credential-reading `ordo tofu <stage>`
+commands use the static `tofuStageDefinitions` map. Non-interactive runs fail with the missing
+file:key list. A new host or user Nix sops key, or a new tofu credential, needs a definition in
+`apps/cli/src/blueprints/secret.ts`; a tofu credential also needs its key in
+`tofuStageDefinitions`. The CLI never manages creation rules.
+
+| File                           | Keys                                                                                                                                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `secrets/hosts/<host>.yaml`    | `smtp_password`, `tailscale_auth_key`, `cloudflare_api_token`, `restic_password`, `vaultwarden_admin_token` (only the enabled services require them)                                                                            |
+| `secrets/users/<person>.yaml`  | `github_authentication_only_token`                                                                                                                                                                                              |
+| `secrets/tofu/foundation.yaml` | `AWS_ACCESS_KEY_ID`, `AWS_ENDPOINT_URL_S3`, `AWS_SECRET_ACCESS_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `SPACESHIP_API_KEY`, `SPACESHIP_API_SECRET`, `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET` |
+| `secrets/tofu/platform.yaml`   | `AWS_ACCESS_KEY_ID`, `AWS_ENDPOINT_URL_S3`, `AWS_SECRET_ACCESS_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET`                                              |
+
+Both stage files declare the AWS, Cloudflare, and Tailscale credentials; rotate each credential
+in every stage file that uses it.
+
+### Validate
+
+Generate the Nix inputs through the deploy command before evaluating the deployment flake:
+
+```bash
+ordo host deploy <host> -- --dry-activate
+
+nix eval --raw \
+  path:$PWD/nix#nixosConfigurations.<host>.config.system.build.toplevel.drvPath \
+  --override-input configRoot path:$PWD/config
+nix eval --raw \
+  path:$PWD/nix#darwinConfigurations.<host>.config.system.build.toplevel.drvPath \
+  --override-input configRoot path:$PWD/config
+```
+
+Use `nixosConfigurations.<host>` for a Linux host and `darwinConfigurations.<host>` for a
+Darwin host; a host exists in exactly one of the two attributes. Generation runs before sops
+discovery, so the generated files are refreshed even if the later secret check or deploy fails.
+Direct `nix eval` does not check that they are current.
+
+The deployment flake has no `checks` output; these evaluations are its validation. OpenTofu
+validation generates its own input:
+
+```bash
+ordo tofu foundation validate
+ordo tofu platform validate
+```
+
+Both stages need the private `config/manifest.yaml`; a guest clone without `config/` cannot
+generate `tofu.json`, and the pre-commit hook skips validation in that case.
+
+Never commit `config/`. `config/` being Git-ignored is not encryption: the secret discovery
+override and the temporary deploy tree copy the config into the world-readable Nix store and the
+remote build closure, so every secret file must stay sops ciphertext. Do not run
+`git clean -xdf`; it deletes the ignored `config/` tree.
 
 ## Explore with an Agent
 
@@ -75,7 +147,7 @@ Ordo is designed to be driven by a coding agent. Point your agent at the reposit
 
 Try prompts like:
 
-- "Explain the repository layout and how `config/manifest.json` drives `nix/` and `opentofu/`."
+- "Explain the repository layout and how `config/manifest.yaml` drives `nix/` and `opentofu/`."
 - "Plan a deploy of `<host>`, show me the impact, and walk me through the verification."
 - "Plan a change to the `platform` OpenTofu stage and explain the impact before applying."
 - "Change the Traefik route for `<service>.<domain>` on `<host>`, then validate the change and show the activation impact."

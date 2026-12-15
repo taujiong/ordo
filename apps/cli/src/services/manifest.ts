@@ -3,7 +3,9 @@ import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Path from 'effect/Path'
+import * as Predicate from 'effect/Predicate'
 import * as Schema from 'effect/Schema'
+import { parse } from 'yaml'
 
 import { Manifest } from '#/models/manifest.ts'
 import { WorkspaceService } from '#/services/workspace.ts'
@@ -61,7 +63,7 @@ export const ManifestLive = Layer.effect(
     const manifestPath = workspaceService.configRoot.pipe(
       Effect.mapBoth({
         onFailure: (cause) => ManifestNotFound.make({ cause }),
-        onSuccess: (configRoot) => path.join(configRoot, 'manifest.json'),
+        onSuccess: (configRoot) => path.join(configRoot, 'manifest.yaml'),
       }),
     )
 
@@ -71,9 +73,14 @@ export const ManifestLive = Layer.effect(
         .readFileString(file)
         .pipe(Effect.mapError((cause) => ManifestUnreadable.make({ path: file, cause })))
 
-      const parsed = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(text).pipe(
-        Effect.mapError((cause) => ManifestInvalid.make({ path: file, reason: cause.message })),
-      )
+      const parsed = yield* Effect.try({
+        try: () => parse(text),
+        catch: (cause) =>
+          ManifestInvalid.make({
+            path: file,
+            reason: Predicate.isError(cause) ? cause.message : String(cause),
+          }),
+      })
 
       return yield* Manifest.fromUnknown(parsed).pipe(
         Effect.mapError((cause) => ManifestInvalid.make({ path: file, reason: cause.message })),

@@ -1,4 +1,4 @@
-{ user, ... }:
+{ host, ... }:
 {
   nix = {
     gc = {
@@ -13,7 +13,7 @@
   # Allow the managed user to rebuild without a password for local and remote deployment.
   security.sudo.extraRules = [
     {
-      users = [ user.name ];
+      users = [ host.user.name ];
       commands = [
         # Allow local deployment via nixos-rebuild.
         {

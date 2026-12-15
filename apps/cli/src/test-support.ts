@@ -95,7 +95,7 @@ export const makeRunnerRun = (run: CommandRunnerApi['run']) =>
       ),
   })
 
-export const makeManifest = (data: ManifestData = validManifest) =>
+export const makeManifest = (data: unknown = validManifest) =>
   ManifestService.of({
     resolveManifest: Manifest.fromUnknown(data).pipe(Effect.orDie),
   })
@@ -105,7 +105,8 @@ export const makeManifest = (data: ManifestData = validManifest) =>
 export const makeNix = (
   prepare: NixApi['prepare'] = Effect.succeed('/prepared'),
   getSopsSecrets: NixApi['getSopsSecrets'] = () => Effect.succeed({ host: [], user: [] }),
-) => NixService.of({ prepare, getSopsSecrets })
+  generateManifest: NixApi['generateManifest'] = Effect.succeed('/repo/config/nix.json'),
+) => NixService.of({ generateManifest, prepare, getSopsSecrets })
 
 /** The real HostService over a fixed manifest. */
 export const makeHostLayer = (manifest: ManifestApi = makeManifest()) =>
@@ -162,41 +163,48 @@ export const scriptedTerminal = (
     })
   })
 
-/** The home-manager `custom.*` options used by host fixtures. */
-export const homeConfig = () => ({
-  nix: { injectAccessTokens: true },
+/** The NixOS platform source options used by host fixtures. */
+export const nixosHostConfig = () => ({
+  custom: {
+    msmtp: { enable: true },
+    openssh: { enable: true },
+    postgresql: { enable: false },
+    smartd: { enable: true },
+    tailscale: { enable: true, advertiseExitNode: true },
+    traefik: { enable: false },
+    vaultwarden: { enable: false },
+  },
+  services: { traefik: { dynamicConfigOptions: {} } },
 })
 
-/** The NixOS `custom.*` options used by host fixtures. */
-export const nixosSystemConfig = () => ({
-  msmtp: { enable: true },
-  openssh: { enable: true },
-  postgresql: { enable: false },
-  smartd: { enable: true },
-  tailscale: { enable: true, advertiseExitNode: true },
-  traefik: { enable: false, dynamicConfigOptions: {} },
-  vaultwarden: { enable: false },
-})
-
-/** The nix-darwin `custom.*` options used by host fixtures. */
-export const darwinSystemConfig = () => ({
-  openssh: { enable: true },
-  tailscale: { enable: true, advertiseExitNode: true },
-  traefik: { enable: false, dynamicConfigOptions: {} },
+/** The nix-darwin platform source options used by host fixtures. */
+export const darwinHostConfig = () => ({
+  custom: {
+    openssh: { enable: true },
+    tailscale: { enable: true, advertiseExitNode: true },
+    traefik: { enable: false },
+  },
+  services: { traefik: { dynamicConfigOptions: {} } },
 })
 
 /** A schema-valid Linux host record used by manifest and service fixtures. */
 export const nixosHost = (person: string) => ({
   system: 'x86_64-linux' as const,
-  nixSystemConfigurations: nixosSystemConfig(),
-  user: { person, nixHomeConfigurations: homeConfig() },
+  nixHostConfigurations: nixosHostConfig(),
+  user: {
+    person,
+    nixHomeConfigurations: { custom: { nix: { injectAccessTokens: true } } },
+  },
 })
 
 /** A schema-valid Darwin host record used by manifest and service fixtures. */
 export const darwinHost = (person: string) => ({
   system: 'aarch64-darwin' as const,
-  nixSystemConfigurations: darwinSystemConfig(),
-  user: { person, nixHomeConfigurations: homeConfig() },
+  nixHostConfigurations: darwinHostConfig(),
+  user: {
+    person,
+    nixHomeConfigurations: { custom: { nix: { injectAccessTokens: true } } },
+  },
 })
 
 /** A schema-valid manifest used by CLI command tests. */
@@ -227,7 +235,12 @@ export const validManifest: ManifestData = {
   },
 }
 
-export const makeTofu = (invokeTofu: TofuApi['invokeTofu']) => TofuService.of({ invokeTofu })
+// Test helpers are called positionally; a pipeable form adds no value.
+// oxlint-disable-next-line effecttsgo/missing-pipeable-signature
+export const makeTofu = (
+  invokeTofu: TofuApi['invokeTofu'],
+  generateManifest: TofuApi['generateManifest'] = Effect.succeed('/repo/config/tofu.json'),
+) => TofuService.of({ generateManifest, invokeTofu })
 
 export const expectUserError = (error: unknown): void => {
   expect(CliError.isCliError(error)).toBe(true)

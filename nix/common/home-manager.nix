@@ -1,7 +1,6 @@
 {
   lib,
   host,
-  user,
   manifest,
   configRoot,
   ...
@@ -11,22 +10,14 @@
     useGlobalPkgs = true;
     useUserPackages = true;
     backupFileExtension = "hmbak";
+    extraSpecialArgs = {
+      inherit host manifest configRoot;
+    };
 
-    users.${user.name} = {
+    users.${host.user.name} = {
       imports = [
-        {
-          _module.args = {
-            inherit
-              host
-              user
-              manifest
-              configRoot
-              ;
-          };
-        }
-        # The manifest owns the home custom options; the home file owns native settings.
-        { custom = user.nixHomeConfigurations; }
-        "${configRoot}/homes/${user.person}@${host.name}.nix"
+        "${configRoot}/homes/${host.user.person}@${host.name}.nix"
+        (lib.modules.importJSON "${configRoot}/homes/${host.user.person}@${host.name}.json")
       ]
       ++ (lib.custom.module.collectNixModules "home");
     };

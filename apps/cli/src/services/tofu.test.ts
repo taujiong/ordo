@@ -1,20 +1,33 @@
+import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import { expect, it } from '@effect/vitest'
 import * as Array from 'effect/Array'
 import * as Effect from 'effect/Effect'
+import * as FileSystem from 'effect/FileSystem'
 import * as Layer from 'effect/Layer'
 import * as Path from 'effect/Path'
 
 import type { SecretLocator } from '#/blueprints/secret.ts'
 import { TOFU_STAGES, tofuStageDefinitions } from '#/blueprints/tofu.ts'
 import type { TofuStage } from '#/blueprints/tofu.ts'
+import type { ManifestData } from '#/models/manifest.ts'
 import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
+import { ManifestInvalid, ManifestService } from '#/services/manifest.ts'
+import type { ManifestApi } from '#/services/manifest.ts'
 import { MissingSecretsError, SecretAccessError, SecretService } from '#/services/secret.ts'
 import type { SecretApi, SecretRequirement } from '#/services/secret.ts'
-import { TofuInvocationError, TofuLive, TofuService } from '#/services/tofu.ts'
+import { TofuInvocationError, TofuLive, TofuManifestError, TofuService } from '#/services/tofu.ts'
 import { WorkspaceNotFound, WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
-import { makeRunner, makeSecret, makeWorkspace } from '#/test-support.ts'
+import {
+  darwinHost,
+  makeManifest,
+  makeRunner,
+  makeSecret,
+  makeWorkspace,
+  nixosHost,
+  validManifest,
+} from '#/test-support.ts'
 import type { RunnerCall } from '#/test-support.ts'
 
 const stageValues = (stage: TofuStage): Readonly<Record<string, string>> =>
@@ -28,13 +41,26 @@ const stageRequirements = (stage: TofuStage): ReadonlyArray<SecretRequirement> =
     key,
   }))
 
-const makeTofuLayer = (workspace: WorkspaceApi, runner: CommandRunnerApi, secret: SecretApi) =>
+const writableFileSystem = FileSystem.makeNoop({
+  exists: () => Effect.succeed(true),
+  writeFileString: () => Effect.void,
+})
+
+const makeTofuLayer = (
+  workspace: WorkspaceApi,
+  runner: CommandRunnerApi,
+  secret: SecretApi,
+  fileSystem: FileSystem.FileSystem = writableFileSystem,
+  manifest: ManifestApi = makeManifest(),
+) =>
   TofuLive.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(WorkspaceService, workspace),
         Layer.succeed(CommandRunner, runner),
         Layer.succeed(SecretService, secret),
+        Layer.succeed(ManifestService, manifest),
+        Layer.succeed(FileSystem.FileSystem, fileSystem),
         Path.layer,
       ),
     ),
@@ -46,13 +72,15 @@ const invokeTofu = (
   secret: SecretApi,
   stage: TofuStage,
   args: ReadonlyArray<string>,
+  fileSystem?: FileSystem.FileSystem,
+  manifest?: ManifestApi,
 ) =>
   Effect.gen(function* () {
     const tofuService = yield* TofuService
     yield* tofuService.invokeTofu(stage, args)
   }).pipe(
     // This test layer has no scoped resources, so building it per invocation is safe.
-    Effect.provide(makeTofuLayer(workspace, runner, secret)),
+    Effect.provide(makeTofuLayer(workspace, runner, secret, fileSystem, manifest)),
   )
 
 const recordingRunner = (calls: RunnerCall[]) =>
@@ -93,6 +121,101 @@ const recordingSecret = (
 it('registers the foundation and platform stages', () => {
   expect(TOFU_STAGES).toEqual(['foundation', 'platform'])
 })
+
+it.effect('generates tofu.json before validate', () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'ordo-tofu-test-' })
+      yield* fileSystem.makeDirectory(path.join(root, 'config'), { recursive: true })
+      yield* fileSystem.writeFileString(
+        path.join(root, 'config/manifest.yaml'),
+        'home: { timeZone: UTC }\n',
+      )
+      yield* fileSystem.writeFileString(path.join(root, 'config/tofu.json'), '{}\n')
+
+      const calls: RunnerCall[] = []
+      const workspace = makeWorkspace(Effect.succeed(root))
+      const runner = recordingRunner(calls)
+      const secret = recordingSecret('foundation', [])
+
+      yield* invokeTofu(workspace, runner, secret, 'foundation', ['validate'], fileSystem)
+
+      const text = yield* fileSystem.readFileString(path.join(root, 'config/tofu.json'))
+      const parsed = JSON.parse(text)
+
+      expect(Object.keys(parsed)).toEqual(['network', 'hosts', 'tailscale'])
+      expect(parsed).toEqual({
+        hosts: { 'intel-nixos': {}, 'm1-mac': {} },
+        network: { domain: 'example.com' },
+        tailscale: { exitNodes: ['intel-nixos', 'm1-mac'] },
+      })
+      expect(calls).toHaveLength(1)
+      expect(calls[0]).toMatchObject({ command: 'tofu', args: ['validate'] })
+    }),
+  ).pipe(
+    // NodeFileSystem has no scoped resources, so building it per test is safe.
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide
+    Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer)),
+  ),
+)
+
+it.effect('excludes hosts that do not enable and advertise an exit node', () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'ordo-tofu-test-' })
+      yield* fileSystem.makeDirectory(path.join(root, 'config'), { recursive: true })
+
+      const linux = nixosHost('alice')
+      const darwin = darwinHost('alice')
+      const data: ManifestData = {
+        ...validManifest,
+        hosts: {
+          'intel-nixos': {
+            ...linux,
+            nixHostConfigurations: {
+              ...linux.nixHostConfigurations,
+              custom: {
+                ...linux.nixHostConfigurations.custom,
+                tailscale: { enable: true, advertiseExitNode: false },
+              },
+            },
+          },
+          'm1-mac': {
+            ...darwin,
+            nixHostConfigurations: {
+              ...darwin.nixHostConfigurations,
+              custom: {
+                ...darwin.nixHostConfigurations.custom,
+                tailscale: { enable: false, advertiseExitNode: true },
+              },
+            },
+          },
+        },
+      }
+      const workspace = makeWorkspace(Effect.succeed(root))
+      const runner = recordingRunner([])
+      const secret = recordingSecret('foundation', [])
+
+      yield* Effect.gen(function* () {
+        const tofuService = yield* TofuService
+        yield* tofuService.generateManifest
+      }).pipe(
+        Effect.provide(makeTofuLayer(workspace, runner, secret, fileSystem, makeManifest(data))),
+      )
+
+      const text = yield* fileSystem.readFileString(path.join(root, 'config/tofu.json'))
+      expect(JSON.parse(text).tailscale.exitNodes).toEqual([])
+    }),
+  ).pipe(
+    // NodeFileSystem has no scoped resources, so building it per test is safe.
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide
+    Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer)),
+  ),
+)
 
 it.effect('ensures and injects the stage secrets for plan', () => {
   const calls: RunnerCall[] = []
@@ -206,6 +329,66 @@ it.effect('wraps a workspace resolution failure', () => {
     expect(error.cause).toBe(failure)
     expect(error.message).toContain('Failed to run OpenTofu for the foundation stage')
     expect(error.message).toContain('Failed to resolve the workspace root')
+  })
+})
+
+it.effect('wraps a tofu.json generation failure for validate', () => {
+  const failure = ManifestInvalid.make({
+    path: '/repo/config/manifest.yaml',
+    reason: 'invalid',
+  })
+  const manifest = ManifestService.of({ resolveManifest: Effect.fail(failure) })
+  const workspace = makeWorkspace(Effect.succeed('/repo'))
+  const runner = recordingRunner([])
+  const secret = recordingSecret('foundation', [])
+  const fileSystem = FileSystem.makeNoop({ exists: () => Effect.succeed(true) })
+
+  return Effect.gen(function* () {
+    const error = yield* invokeTofu(
+      workspace,
+      runner,
+      secret,
+      'foundation',
+      ['validate'],
+      fileSystem,
+      manifest,
+    ).pipe(Effect.flip)
+
+    expect(error).toBeInstanceOf(TofuInvocationError)
+    if (error._tag !== 'TofuInvocationError') return
+    expect(error.cause).toBeInstanceOf(TofuManifestError)
+    expect(error.message).toContain('Failed to run OpenTofu for the foundation stage')
+    expect(error.message).toContain('The OpenTofu manifest could not be generated')
+    expect(error.message).toContain('invalid')
+  })
+})
+
+it.effect('skips tofu.json generation for a guest init without a manifest', () => {
+  const calls: RunnerCall[] = []
+  const workspace = makeWorkspace(Effect.succeed('/repo'))
+  const runner = recordingRunner(calls)
+  const secret = recordingSecret('foundation', [])
+  const manifest = ManifestService.of({
+    resolveManifest: Effect.die('the manifest must not be read'),
+  })
+  const fileSystem = FileSystem.makeNoop({ exists: () => Effect.succeed(false) })
+
+  return Effect.gen(function* () {
+    yield* invokeTofu(
+      workspace,
+      runner,
+      secret,
+      'foundation',
+      ['init', '-input=false', '-backend=false'],
+      fileSystem,
+      manifest,
+    )
+
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({
+      command: 'tofu',
+      args: ['init', '-input=false', '-backend=false'],
+    })
   })
 })
 

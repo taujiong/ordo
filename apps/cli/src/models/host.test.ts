@@ -6,7 +6,7 @@ import * as Schema from 'effect/Schema'
 import { Host, HostSchema, HostUserSpecSchema } from '#/models/host.ts'
 import { Manifest } from '#/models/manifest.ts'
 import { User } from '#/models/user.ts'
-import { darwinHost, homeConfig, nixosHost, validManifest } from '#/test-support.ts'
+import { darwinHost, nixosHost, validManifest } from '#/test-support.ts'
 import { HostNameSchema } from '#/utils/common-schemas.ts'
 
 it.effect('HostSchema decodes a Linux host record', () =>
@@ -14,8 +14,11 @@ it.effect('HostSchema decodes a Linux host record', () =>
     const host = yield* Schema.decodeEffect(HostSchema)(nixosHost('alice'))
 
     expect(host.system).toBe('x86_64-linux')
-    expect(host.nixSystemConfigurations.openssh.enable).toBe(true)
-    expect(host.user.nixHomeConfigurations.nix.injectAccessTokens).toBe(true)
+    expect(host.nixHostConfigurations.custom.openssh.enable).toBe(true)
+    expect(host.user.person).toBe('alice')
+    expect(host.user.nixHomeConfigurations).toEqual({
+      custom: { nix: { injectAccessTokens: true } },
+    })
   }),
 )
 
@@ -24,7 +27,7 @@ it.effect('HostSchema decodes a Darwin host record', () =>
     const host = yield* Schema.decodeEffect(HostSchema)(darwinHost('alice'))
 
     expect(host.system).toBe('aarch64-darwin')
-    expect(host.nixSystemConfigurations.tailscale.advertiseExitNode).toBe(true)
+    expect(host.nixHostConfigurations.custom.tailscale.advertiseExitNode).toBe(true)
   }),
 )
 
@@ -55,23 +58,38 @@ it.effect('HostSchema rejects a NixOS-only option on a Darwin host', () =>
       onExcessProperty: 'error',
     })({
       ...host,
-      nixSystemConfigurations: { ...host.nixSystemConfigurations, msmtp: { enable: true } },
+      nixHostConfigurations: {
+        ...host.nixHostConfigurations,
+        custom: { ...host.nixHostConfigurations.custom, msmtp: { enable: true } },
+      },
     }).pipe(Effect.flip)
 
     expect(error.message).toContain('msmtp')
   }),
 )
 
-it.effect('HostSchema requires every custom option', () =>
+it.effect('HostSchema applies platform defaults to omitted options', () =>
   Effect.gen(function* () {
-    const host = nixosHost('alice')
-    const { msmtp: _msmtp, ...incomplete } = host.nixSystemConfigurations
-    const error = yield* Schema.decodeEffect(HostSchema)({
-      ...host,
-      nixSystemConfigurations: incomplete,
-    }).pipe(Effect.flip)
+    const host = yield* Schema.decodeEffect(HostSchema)({
+      system: 'x86_64-linux',
+      user: { person: 'alice' },
+    })
 
-    expect(error.message).toContain('msmtp')
+    expect(host.nixHostConfigurations).toEqual({
+      custom: {
+        msmtp: { enable: true },
+        openssh: { enable: true },
+        postgresql: { enable: false },
+        smartd: { enable: true },
+        tailscale: { enable: false, advertiseExitNode: false },
+        traefik: { enable: false },
+        vaultwarden: { enable: false },
+      },
+      services: { traefik: { dynamicConfigOptions: {} } },
+    })
+    expect(host.user.nixHomeConfigurations).toEqual({
+      custom: { nix: { injectAccessTokens: true } },
+    })
   }),
 )
 
@@ -81,7 +99,6 @@ it.effect('HostUserSpecSchema accepts account overrides', () =>
       person: 'alice',
       name: 'alice',
       email: 'alice@example.com',
-      nixHomeConfigurations: homeConfig(),
     })
 
     expect(spec.person).toBe('alice')
@@ -95,7 +112,6 @@ it.effect('HostUserSpecSchema rejects a login name longer than 12 characters', (
     const error = yield* Schema.decodeEffect(HostUserSpecSchema)({
       person: 'alice',
       name: 'alice-corporation',
-      nixHomeConfigurations: homeConfig(),
     }).pipe(Effect.flip)
 
     expect(error.message).toContain('is not a valid user identifier')
@@ -106,7 +122,6 @@ it.effect('HostUserSpecSchema rejects an invalid person key', () =>
   Effect.gen(function* () {
     const error = yield* Schema.decodeEffect(HostUserSpecSchema)({
       person: '9lives',
-      nixHomeConfigurations: homeConfig(),
     }).pipe(Effect.flip)
 
     expect(error.message).toContain('is not a valid user identifier')
@@ -129,17 +144,17 @@ const resolveHost = (data = validManifest, name = 'intel-nixos') =>
     return Option.getOrThrow(manifest.resolveHost(name))
   })
 
-it.effect('Host exposes its name, platform, and resolved account', () =>
+it.effect('Host exposes its name, system, and resolved account', () =>
   Effect.gen(function* () {
     const host = yield* resolveHost()
 
     expect(host).toBeInstanceOf(Host)
     expect(host.name).toBe('intel-nixos')
-    expect(host.isDarwin).toBe(false)
-    expect(host.nixSystemConfigurationAttr).toBe('nixosConfigurations')
-    expect(host.accountName).toBe('alice')
+    expect(host.system).toBe('x86_64-linux')
     expect(host.user).toBeInstanceOf(User)
+    expect(host.user.person).toBe('alice')
     expect(host.user.name).toBe('alice')
+    expect(host.user.email).toBe('alice@example.com')
   }),
 )
 
@@ -160,8 +175,8 @@ it.effect('Host reports Darwin and an explicit account-name override', () =>
     }
     const host = yield* resolveHost(data, 'm1-mac')
 
-    expect(host.isDarwin).toBe(true)
-    expect(host.nixSystemConfigurationAttr).toBe('darwinConfigurations')
-    expect(host.accountName).toBe('alice-corp')
+    expect(host.system).toBe('aarch64-darwin')
+    expect(host.user.name).toBe('alice-corp')
+    expect(host.user.person).toBe('alice')
   }),
 )

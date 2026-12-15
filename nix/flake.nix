@@ -24,13 +24,13 @@
   outputs =
     {
       self,
-      configRoot,
-      nixpkgs,
-      deploy-rs,
       disko,
-      home-manager,
-      nix-darwin,
+      nixpkgs,
       sops-nix,
+      deploy-rs,
+      configRoot,
+      nix-darwin,
+      home-manager,
       ...
     }:
     let
@@ -40,24 +40,7 @@
         }
       );
 
-      manifest = lib.importJSON "${configRoot}/manifest.json";
-
-      # A host stores only a user spec; resolve it against the person registry so every
-      # module sees one record with the login account (`name`) and contact address.
-      resolveUser =
-        hostName:
-        let
-          spec = manifest.hosts.${hostName}.user;
-          person = manifest.users.${spec.person};
-        in
-        person
-        // {
-          inherit (spec) person nixHomeConfigurations;
-          name = spec.name or spec.person;
-          email = spec.email or person.email;
-        };
-
-      forEachSystem = lib.custom.system.forEachSystem;
+      manifest = lib.importJSON "${configRoot}/nix.json";
 
       sharedHomeManagerConfigurations = {
         home-manager.sharedModules = [
@@ -68,7 +51,7 @@
       systemConfigurations = self.nixosConfigurations // self.darwinConfigurations;
     in
     {
-      packages = forEachSystem (
+      packages = lib.custom.system.forEachSystem (
         system:
         lib.optionalAttrs (nix-darwin.packages.${system} ? darwin-rebuild) {
           inherit (nix-darwin.packages.${system}) darwin-rebuild;
@@ -80,53 +63,42 @@
         nix-darwin.lib.darwinSystem {
           specialArgs = {
             inherit lib manifest configRoot;
-            user = resolveUser hostName;
-            host = removeAttrs hostData [ "user" ] // {
-              name = hostName;
-            };
+            host = hostData;
           };
           modules = [
             home-manager.darwinModules.home-manager
             sops-nix.darwinModules.sops
             sharedHomeManagerConfigurations
-            # The manifest owns the custom options; the host module owns native settings.
-            ({ host, ... }: { custom = host.nixSystemConfigurations; })
             "${configRoot}/hosts/${hostName}"
           ]
           ++ (lib.custom.module.collectNixModules "common")
           ++ (lib.custom.module.collectNixModules "darwin");
         }
-      ) (lib.filterAttrs (_: hostAttrs: lib.custom.system.isDarwin hostAttrs.system) manifest.hosts);
+      ) (lib.filterAttrs (_: hostData: lib.custom.system.isDarwin hostData.system) manifest.hosts);
 
       nixosConfigurations = builtins.mapAttrs (
         hostName: hostData:
         nixpkgs.lib.nixosSystem {
           specialArgs = {
             inherit lib manifest configRoot;
-            user = resolveUser hostName;
-            host = removeAttrs hostData [ "user" ] // {
-              name = hostName;
-            };
+            host = hostData;
           };
           modules = [
             disko.nixosModules.disko
             home-manager.nixosModules.home-manager
             sops-nix.nixosModules.sops
             sharedHomeManagerConfigurations
-            # The manifest owns the custom options; the host module owns native settings.
-            ({ host, ... }: { custom = host.nixSystemConfigurations; })
             "${configRoot}/hosts/${hostName}"
           ]
           ++ (lib.custom.module.collectNixModules "common")
           ++ (lib.custom.module.collectNixModules "nixos");
         }
-      ) (lib.filterAttrs (_: hostAttrs: lib.custom.system.isLinux hostAttrs.system) manifest.hosts);
+      ) (lib.filterAttrs (_: hostData: lib.custom.system.isLinux hostData.system) manifest.hosts);
 
       deploy.nodes = builtins.mapAttrs (
         hostName: hostConfigurations:
         let
           hostData = manifest.hosts.${hostName};
-          user = resolveUser hostName;
           isDarwin = hostConfigurations.pkgs.stdenv.hostPlatform.isDarwin;
           pkg = import nixpkgs {
             system = hostData.system;
@@ -146,7 +118,7 @@
           hostname = hostName;
           tempPath = if isDarwin then "/private/tmp" else "/tmp";
           profiles.system = {
-            sshUser = user.name;
+            sshUser = hostData.user.name;
             user = "root";
             remoteBuild = true;
             magicRollback = true;

@@ -1,13 +1,12 @@
 {
   host,
-  user,
   manifest,
   ...
 }:
 {
   # ControlPath requires the directory to exist; home-manager does not create it automatically.
   home.file.".ssh/control/.keep".text = "";
-  home.file.".ssh/id_${user.name}.pub".text = user.sshPublicKey;
+  home.file.".ssh/id_${host.user.name}.pub".text = host.user.sshPublicKey;
 
   programs = {
     ssh = {
@@ -20,15 +19,14 @@
         builtins.mapAttrs (hostName: hostData: {
           HostName =
             # Local deploys must work when Tailscale is down; local SSH does not need the tailnet.
-            if hostName == host.name then "127.0.0.1" else "${hostName}.host.${manifest.static.network.domain}";
-          # The manifest stores an optional login account that falls back to the person.
-          User = hostData.user.name or hostData.user.person;
+            if hostName == host.name then "127.0.0.1" else hostData.fqdn;
+          User = hostData.user.name;
         }) manifest.hosts
         // {
           "*" = {
             # Ease the first ssh connection by trusting an unknown host key on first use
             StrictHostKeyChecking = "accept-new";
-            IdentityFile = "~/.ssh/id_${user.name}";
+            IdentityFile = "~/.ssh/id_${host.user.name}";
             ServerAliveInterval = 60;
             ServerAliveCountMax = 3;
             ControlMaster = "auto";

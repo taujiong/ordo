@@ -25,7 +25,7 @@
           user = manifest.static.smtp.user;
           # Absolute path: upstream units such as mdmonitor do not get the NixOS PATH.
           passwordeval = "${pkgs.coreutils}/bin/cat ${config.sops.secrets.msmtp_smtp_password.path}";
-          from = "${host.name}.host@${manifest.static.network.domain}";
+          from = host.mailFrom;
         };
       };
     };

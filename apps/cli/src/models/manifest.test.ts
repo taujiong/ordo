@@ -50,6 +50,17 @@ it.effect('decodes a manifest and exposes sorted host names', () =>
   }),
 )
 
+it.effect('exposes the decoded source for the renderers', () =>
+  Effect.gen(function* () {
+    const manifest = yield* resolveManifest()
+
+    expect(manifest.source.static.network.domain).toBe('example.com')
+    expect(
+      manifest.source.hosts['intel-nixos']?.nixHostConfigurations.custom.tailscale.enable,
+    ).toBe(true)
+  }),
+)
+
 it.effect('allows empty hosts and users', () =>
   Effect.gen(function* () {
     const manifest = yield* resolveManifest({ ...validData, hosts: {}, users: {} })
@@ -108,40 +119,26 @@ it.effect('reports an invalid record key without decoding its value', () =>
   }),
 )
 
-it.effect('reports a missing platform option once', () =>
-  Effect.gen(function* () {
-    const host = nixosHost('alice')
-    const { msmtp: _msmtp, ...incomplete } = host.nixSystemConfigurations
-    const error = yield* resolveManifest({
-      ...validData,
-      hosts: { 'intel-nixos': { ...host, nixSystemConfigurations: incomplete } },
-    }).pipe(Effect.flip)
-
-    expect(error.issues).toEqual([
-      {
-        path: 'hosts.intel-nixos.nixSystemConfigurations.msmtp',
-        message: 'Missing key',
-      },
-    ])
-  }),
-)
-
 it.effect('reports a NixOS-only option on a Darwin host once', () =>
   Effect.gen(function* () {
     const host = darwinHost('alice')
     const error = yield* resolveManifest({
       ...validData,
       hosts: {
+        ...validData.hosts,
         'm1-mac': {
           ...host,
-          nixSystemConfigurations: { ...host.nixSystemConfigurations, msmtp: { enable: true } },
+          nixHostConfigurations: {
+            ...host.nixHostConfigurations,
+            custom: { ...host.nixHostConfigurations.custom, msmtp: { enable: true } },
+          },
         },
       },
     }).pipe(Effect.flip)
 
     expect(error.issues).toEqual([
       {
-        path: 'hosts.m1-mac.nixSystemConfigurations.msmtp',
+        path: 'hosts.m1-mac.nixHostConfigurations.custom.msmtp',
         message: 'Expected no excess property',
       },
     ])
@@ -269,7 +266,7 @@ it.effect('resolves a host by name', () =>
     const host = Option.getOrThrow(manifest.resolveHost('intel-nixos'))
 
     expect(host.name).toBe('intel-nixos')
-    expect(host.accountName).toBe('alice')
+    expect(host.user.name).toBe('alice')
     expect(Option.isNone(manifest.resolveHost('missing'))).toBe(true)
   }),
 )

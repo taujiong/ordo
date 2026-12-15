@@ -1,4 +1,0 @@
-{ ... }:
-{
-  system.stateVersion = 7;
-}

@@ -1,7 +1,8 @@
 import * as Schema from 'effect/Schema'
 
-import { TimeZoneSchema } from '#/utils/common-schemas.ts'
+import { TimeZoneSchema, UserNameSchema } from '#/utils/common-schemas.ts'
 
 export const HomeSchema = Schema.Struct({
   timeZone: TimeZoneSchema,
+  admins: Schema.NonEmptyArray(UserNameSchema),
 })

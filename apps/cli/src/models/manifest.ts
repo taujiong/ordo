@@ -100,6 +100,15 @@ const referenceIssues = (data: ManifestData): ReadonlyArray<ManifestIssue> => {
   const hosts = Array.sortWith(Record.toEntries(data.hosts), ([name]) => name, Order.String)
   const users = Array.sortWith(Record.toEntries(data.users), ([name]) => name, Order.String)
 
+  for (const [index, admin] of data.home.admins.entries()) {
+    if (!Record.has(data.users, admin)) {
+      issues.push({
+        path: formatPath(['home', 'admins', index]),
+        message: `Unknown user '${admin}'`,
+      })
+    }
+  }
+
   for (const [hostName, host] of hosts) {
     const person = host.user.person
     if (!Record.has(data.users, person)) {
@@ -153,7 +162,7 @@ export class Manifest {
     )
   }
 
-  /** The decoded source used by the nix.json and tofu.json renderers. */
+  /** The decoded source used by the nix.json, tofu.json, and .sops.yaml renderers. */
   get source(): ManifestData {
     return this.data
   }

@@ -165,7 +165,7 @@ const renderNixInputs = (manifest: Manifest) => {
   }
 
   return {
-    manifest: { home: data.home, static: data.static, hosts },
+    manifest: { home: { timeZone: data.home.timeZone }, static: data.static, hosts },
     hostModules,
     homeModules,
   }

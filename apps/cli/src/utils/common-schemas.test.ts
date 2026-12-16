@@ -4,6 +4,7 @@ import * as Schema from 'effect/Schema'
 import * as String from 'effect/String'
 
 import {
+  AgeRecipientSchema,
   DomainSchema,
   Ed25519SshPublicKeySchema,
   EmailSchema,
@@ -15,6 +16,7 @@ import {
 
 const SSH_KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
+const AGE_RECIPIENT = 'age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq'
 
 it.effect('EmailSchema accepts one address and rejects a malformed one', () =>
   Effect.gen(function* () {
@@ -126,6 +128,24 @@ it.effect('Ed25519SshPublicKeySchema accepts only a single-line ed25519 key', ()
       Effect.flip,
     )
     expect(multiline.message).toContain('expected a single-line ed25519 OpenSSH public key')
+  }),
+)
+
+it.effect('AgeRecipientSchema accepts one X25519 recipient and rejects invalid values', () =>
+  Effect.gen(function* () {
+    const value = yield* Schema.decodeEffect(AgeRecipientSchema)(AGE_RECIPIENT)
+    expect(value).toBe(AGE_RECIPIENT)
+
+    for (const invalid of [
+      'age1short',
+      `${AGE_RECIPIENT}0`,
+      AGE_RECIPIENT.toUpperCase(),
+      `${AGE_RECIPIENT.slice(0, -1)}p`,
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI',
+    ]) {
+      const error = yield* Schema.decodeEffect(AgeRecipientSchema)(invalid).pipe(Effect.flip)
+      expect(error.message).toContain('expected an age X25519 recipient')
+    }
   }),
 )
 

@@ -15,11 +15,14 @@ import * as Schema from 'effect/Schema'
 import type * as Stdio from 'effect/Stdio'
 import * as Stream from 'effect/Stream'
 import type * as Terminal from 'effect/Terminal'
+import { Document } from 'yaml'
 
 import { defaultSecretGenerator, secretDefinitions } from '#/blueprints/secret.ts'
 import type { SecretDefinition, SecretLocator } from '#/blueprints/secret.ts'
+import type { ManifestData } from '#/models/manifest.ts'
 import { CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunOptions } from '#/services/command-runner.ts'
+import { ManifestService } from '#/services/manifest.ts'
 import { WorkspaceService } from '#/services/workspace.ts'
 import { HostNameSchema, UserNameSchema } from '#/utils/common-schemas.ts'
 import { isInteractiveShell } from '#/utils/shell.ts'
@@ -70,7 +73,23 @@ export class SecretAccessError extends Schema.TaggedError<SecretAccessError, {}>
   }
 }
 
-export type SecretError = SecretParseError | MissingSecretsError | SecretAccessError
+/** The sops configuration could not be generated. */
+export class SecretConfigError extends Schema.TaggedError<SecretConfigError, {}>()(
+  'SecretConfigError',
+  {
+    cause: Schema.ErrorInstance(),
+  },
+) {
+  override get message() {
+    return `The sops configuration could not be generated:\n  ${this.cause.message}`
+  }
+}
+
+export type SecretError =
+  | SecretParseError
+  | MissingSecretsError
+  | SecretAccessError
+  | SecretConfigError
 
 /** One required key and the locator whose file must hold it. */
 export interface SecretRequirement {
@@ -85,6 +104,8 @@ export interface SecretApi {
   readonly ensure: (
     requirements: ReadonlyArray<SecretRequirement>,
   ) => Effect.Effect<void, SecretError>
+  /** Writes `config/.sops.yaml` from `config/manifest.yaml` and returns its path. */
+  readonly generateConfig: Effect.Effect<string, SecretConfigError>
 }
 
 export class SecretService extends Context.Service<SecretService, SecretApi>()(
@@ -154,11 +175,48 @@ const unverifiedSecrets = (requirements: ReadonlyArray<SecretRequirement>): Erro
     `Required sops secrets are still missing after writing:\n${describeItems(Array.map(requirements, toItem))}\nCheck the sops configuration and write the values again.`,
   )
 
+/** Build the generated `.sops.yaml` configuration from the decoded manifest. */
+const renderSopsConfig = (data: ManifestData): string => {
+  const users = Array.sortWith(Record.toEntries(data.users), ([name]) => name, Order.String)
+  const hosts = Array.sortWith(Record.toEntries(data.hosts), ([name]) => name, Order.String)
+  const admins = Array.sort(Array.dedupe(data.home.admins), Order.String)
+  const document = new Document()
+  const userAnchors = Array.map(users, ([userName, user]) => {
+    const node = document.createNode(user.ageRecipient)
+    node.anchor = `user_${userName}`
+    return [userName, node] as const
+  })
+  const anchors = Record.fromEntries(userAnchors)
+  const aliasFor = (userName: string) =>
+    document.createAlias(Option.getOrThrow(Record.get(anchors, userName)))
+  const creationRule = (pathRegex: string, recipients: ReadonlyArray<string>) => ({
+    path_regex: pathRegex,
+    key_groups: [{ age: Array.map(recipients, aliasFor) }],
+  })
+
+  document.set(
+    'keys',
+    Array.map(userAnchors, ([, node]) => node),
+  )
+  document.set('creation_rules', [
+    ...Array.map(hosts, ([hostName, host]) =>
+      creationRule(`^secrets/hosts/${hostName}.yaml$`, [host.user.person]),
+    ),
+    creationRule('^secrets/tofu/.*\\.yaml$', admins),
+    ...Array.map(users, ([userName]) =>
+      creationRule(`^secrets/users/${userName}.yaml$`, [userName]),
+    ),
+  ])
+
+  return document.toString({ lineWidth: 0 })
+}
+
 export const SecretLive = Layer.effect(
   SecretService,
   Effect.gen(function* () {
     const workspaceService = yield* WorkspaceService
     const commandRunner = yield* CommandRunner
+    const manifestService = yield* ManifestService
     const fileSystem = yield* FileSystem.FileSystem
     const path = yield* Path.Path
 
@@ -272,6 +330,19 @@ export const SecretLive = Layer.effect(
         )
       })
 
+    const generateConfig = Effect.gen(function* () {
+      const manifest = yield* manifestService.resolveManifest
+      const configRoot = yield* workspaceService.configRoot
+      const file = path.join(configRoot, '.sops.yaml')
+
+      yield* fileSystem.writeFileString(file, renderSopsConfig(manifest.source))
+
+      return file
+    }).pipe(
+      // Keep the service contract independent of the dependency errors that produced it.
+      Effect.mapError((cause) => SecretConfigError.make({ cause })),
+    )
+
     const set = (
       locator: SecretLocator,
       values: Readonly<Record<string, string>>,
@@ -383,6 +454,6 @@ export const SecretLive = Layer.effect(
         }
       })
 
-    return SecretService.of({ decrypt, ensure })
+    return SecretService.of({ decrypt, ensure, generateConfig })
   }),
 )

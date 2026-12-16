@@ -178,7 +178,10 @@ it.layer(TestLayer, { buildPerTest: true })('manifest service', (it) => {
   it.effect('reports schema issues with manifest paths', () =>
     Effect.gen(function* () {
       const harness = yield* Harness
-      readManifest(harness, { ...validManifest, home: { timeZone: 'Mars/Olympus' } })
+      readManifest(harness, {
+        ...validManifest,
+        home: { ...validManifest.home, timeZone: 'Mars/Olympus' },
+      })
 
       const manifestService = yield* ManifestService
       const error = yield* manifestService.resolveManifest.pipe(Effect.flip)

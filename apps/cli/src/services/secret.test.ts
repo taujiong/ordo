@@ -18,6 +18,7 @@ import type { SecretLocator } from '#/blueprints/secret.ts'
 import type { TofuStage } from '#/blueprints/tofu.ts'
 import type { Host } from '#/models/host.ts'
 import { Manifest } from '#/models/manifest.ts'
+import type { ManifestData } from '#/models/manifest.ts'
 import type { User } from '#/models/user.ts'
 import { CommandRunError, CommandRunner } from '#/services/command-runner.ts'
 import type {
@@ -25,17 +26,30 @@ import type {
   CommandRunOptions,
   CommandRunResult,
 } from '#/services/command-runner.ts'
-import { SecretLive, SecretService } from '#/services/secret.ts'
+import { ManifestInvalid, ManifestService } from '#/services/manifest.ts'
+import type { ManifestApi } from '#/services/manifest.ts'
+import { SecretConfigError, SecretLive, SecretService } from '#/services/secret.ts'
 import type { SecretRequirement } from '#/services/secret.ts'
 import { WorkspaceNotFound, WorkspaceService } from '#/services/workspace.ts'
 import type { WorkspaceApi } from '#/services/workspace.ts'
-import { makeRunnerRun, makeWorkspace, scriptedTerminal, validManifest } from '#/test-support.ts'
+import {
+  makeManifest,
+  makeRunnerRun,
+  makeWorkspace,
+  nixosHost,
+  scriptedTerminal,
+  validManifest,
+} from '#/test-support.ts'
 import type { RunnerCall } from '#/test-support.ts'
 
 const foundationLocator: SecretLocator = { kind: 'tofu', stage: 'foundation' }
 const file = '/repo/config/secrets/tofu/foundation.yaml'
 const config = '/repo/config/.sops.yaml'
 const parseReason = 'expected a flat JSON object with string values'
+const AGE_RECIPIENT_A = 'age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq'
+const AGE_RECIPIENT_B = 'age1qgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpquuzgag'
+const SSH_KEY =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
 
 const unavailableTerminal = Terminal.make({
   columns: Effect.succeed(80),
@@ -54,6 +68,7 @@ const provideSecret =
     options: {
       readonly interactive?: boolean
       readonly terminal?: Terminal.Terminal
+      readonly manifest?: ManifestApi
     } = {},
   ) =>
   <A, E, R>(program: Effect.Effect<A, E, R>) =>
@@ -66,6 +81,7 @@ const provideSecret =
             Layer.mergeAll(
               Layer.succeed(CommandRunner, runner),
               Layer.succeed(WorkspaceService, workspace),
+              Layer.succeed(ManifestService, options.manifest ?? makeManifest()),
               fs,
               Path.layer,
               Layer.succeed(Terminal.Terminal, options.terminal ?? unavailableTerminal),
@@ -259,6 +275,152 @@ it.effect('wraps a workspace resolution failure', () => {
     expect(error.message).toContain('Failed to resolve the workspace root')
   })
 })
+
+const sopsManifest = (): ManifestData => ({
+  ...validManifest,
+  home: { timeZone: 'UTC', admins: ['zoe', 'alice', 'zoe'] },
+  hosts: {
+    zeta: nixosHost('zoe'),
+    alpha: {
+      ...nixosHost('alice'),
+      user: {
+        ...nixosHost('alice').user,
+        name: 'alice-corp',
+        email: 'corp@example.com',
+      },
+    },
+  },
+  users: {
+    zoe: {
+      email: 'zoe@example.com',
+      sshPublicKey: SSH_KEY,
+      ageRecipient: AGE_RECIPIENT_B,
+      authorizedUsers: [],
+    },
+    alice: {
+      email: 'alice@example.com',
+      sshPublicKey: SSH_KEY,
+      ageRecipient: AGE_RECIPIENT_A,
+      authorizedUsers: ['zoe'],
+    },
+  },
+})
+
+const expectedSopsConfig = `keys:
+  - &user_alice ${AGE_RECIPIENT_A}
+  - &user_zoe ${AGE_RECIPIENT_B}
+creation_rules:
+  - path_regex: ^secrets/hosts/alpha.yaml$
+    key_groups:
+      - age:
+          - *user_alice
+  - path_regex: ^secrets/hosts/zeta.yaml$
+    key_groups:
+      - age:
+          - *user_zoe
+  - path_regex: ^secrets/tofu/.*\\.yaml$
+    key_groups:
+      - age:
+          - *user_alice
+          - *user_zoe
+  - path_regex: ^secrets/users/alice.yaml$
+    key_groups:
+      - age:
+          - *user_alice
+  - path_regex: ^secrets/users/zoe.yaml$
+    key_groups:
+      - age:
+          - *user_zoe
+`
+
+const generateSopsConfig = (
+  manifest: ManifestApi = makeManifest(),
+  workspace: WorkspaceApi = makeWorkspace(Effect.succeed('/repo')),
+  fs: Layer.Layer<FileSystem.FileSystem> = FileSystem.layerNoop({}),
+) =>
+  Effect.gen(function* () {
+    const secretService = yield* SecretService
+    return yield* secretService.generateConfig
+  }).pipe(
+    provideSecret(
+      makeRunnerRun(() => Effect.die('sops must not run')),
+      workspace,
+      fs,
+      {
+        manifest,
+      },
+    ),
+  )
+
+it.effect('generates config/.sops.yaml and returns its path', () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'ordo-sops-test-' })
+      yield* fileSystem.makeDirectory(path.join(root, 'config'), { recursive: true })
+
+      const generated = yield* generateSopsConfig(
+        makeManifest(sopsManifest()),
+        makeWorkspace(Effect.succeed(root)),
+        NodeFileSystem.layer,
+      )
+
+      expect(generated).toBe(path.join(root, 'config/.sops.yaml'))
+      const text = yield* fileSystem.readFileString(generated)
+      expect(text).toBe(expectedSopsConfig)
+    }),
+  ).pipe(provideNodeServices),
+)
+
+it.effect('wraps a manifest failure as SecretConfigError', () => {
+  const failure = ManifestInvalid.make({
+    path: '/repo/config/manifest.yaml',
+    reason: 'invalid',
+  })
+  const manifest = ManifestService.of({ resolveManifest: Effect.fail(failure) })
+
+  return Effect.gen(function* () {
+    const error = yield* generateSopsConfig(manifest).pipe(Effect.flip)
+
+    expect(error).toBeInstanceOf(SecretConfigError)
+    if (error._tag !== 'SecretConfigError') return
+    expect(error.cause).toBe(failure)
+    expect(error.message).toContain('The sops configuration could not be generated')
+    expect(error.message).toContain('invalid')
+  })
+})
+
+it.effect('wraps a workspace failure as SecretConfigError', () => {
+  const failure = WorkspaceNotFound.make({ from: '/repo', cause: new Error('boom') })
+  const workspace = Effect.fail(failure).pipe(makeWorkspace)
+
+  return Effect.gen(function* () {
+    const error = yield* generateSopsConfig(makeManifest(), workspace).pipe(Effect.flip)
+
+    expect(error).toBeInstanceOf(SecretConfigError)
+    if (error._tag !== 'SecretConfigError') return
+    expect(error.cause).toBe(failure)
+    expect(error.message).toContain('The sops configuration could not be generated')
+  })
+})
+
+it.effect('wraps a write failure as SecretConfigError', () =>
+  inTempWorkspace((root) =>
+    Effect.gen(function* () {
+      const error = yield* generateSopsConfig(
+        makeManifest(sopsManifest()),
+        makeWorkspace(Effect.succeed(root)),
+        NodeFileSystem.layer,
+      ).pipe(Effect.flip)
+
+      expect(error).toBeInstanceOf(SecretConfigError)
+      if (error._tag !== 'SecretConfigError') return
+      expect(error.message).toContain('The sops configuration could not be generated')
+      expect(error.message).toContain(root)
+    }),
+  ).pipe(provideNodeServices),
+)
 
 for (const locator of [
   { kind: 'host', name: '../../escape' },

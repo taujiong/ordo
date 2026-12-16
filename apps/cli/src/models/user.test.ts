@@ -6,18 +6,21 @@ import { User, UserSchema } from '#/models/user.ts'
 
 const SSH_KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
+const AGE_RECIPIENT = 'age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq'
 
 it.effect('UserSchema decodes a valid user record', () =>
   Effect.gen(function* () {
     const user = yield* Schema.decodeEffect(UserSchema)({
       email: 'alice@example.com',
       sshPublicKey: SSH_KEY,
+      ageRecipient: AGE_RECIPIENT,
       authorizedUsers: ['bob'],
     })
 
     expect(user).toEqual({
       email: 'alice@example.com',
       sshPublicKey: SSH_KEY,
+      ageRecipient: AGE_RECIPIENT,
       authorizedUsers: ['bob'],
     })
   }),
@@ -28,6 +31,7 @@ it.effect('UserSchema rejects an invalid email', () =>
     const error = yield* Schema.decodeEffect(UserSchema)({
       email: 'not-an-email',
       sshPublicKey: SSH_KEY,
+      ageRecipient: AGE_RECIPIENT,
       authorizedUsers: [],
     }).pipe(Effect.flip)
 
@@ -40,6 +44,7 @@ it.effect('UserSchema accepts only ed25519 SSH keys', () =>
     const error = yield* Schema.decodeEffect(UserSchema)({
       email: 'alice@example.com',
       sshPublicKey: 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ',
+      ageRecipient: AGE_RECIPIENT,
       authorizedUsers: [],
     }).pipe(Effect.flip)
 
@@ -52,10 +57,24 @@ it.effect('UserSchema rejects a multi-line SSH key', () =>
     const error = yield* Schema.decodeEffect(UserSchema)({
       email: 'alice@example.com',
       sshPublicKey: `${SSH_KEY}\n`,
+      ageRecipient: AGE_RECIPIENT,
       authorizedUsers: [],
     }).pipe(Effect.flip)
 
     expect(error.message).toContain('expected a single-line ed25519 OpenSSH public key')
+  }),
+)
+
+it.effect('UserSchema rejects an invalid age recipient', () =>
+  Effect.gen(function* () {
+    const error = yield* Schema.decodeEffect(UserSchema)({
+      email: 'alice@example.com',
+      sshPublicKey: SSH_KEY,
+      ageRecipient: 'age1not-valid',
+      authorizedUsers: [],
+    }).pipe(Effect.flip)
+
+    expect(error.message).toContain('expected an age X25519 recipient')
   }),
 )
 
@@ -64,6 +83,7 @@ it.effect('UserSchema rejects invalid authorized user keys', () =>
     const error = yield* Schema.decodeEffect(UserSchema)({
       email: 'alice@example.com',
       sshPublicKey: SSH_KEY,
+      ageRecipient: AGE_RECIPIENT,
       authorizedUsers: ['9lives'],
     }).pipe(Effect.flip)
 
@@ -77,17 +97,20 @@ it('User.fromManifest resolves authorized keys and deduplicates them', () => {
     {
       email: 'alice@example.com',
       sshPublicKey: SSH_KEY,
+      ageRecipient: AGE_RECIPIENT,
       authorizedUsers: ['bob', 'alice'],
     },
     {
       alice: {
         email: 'alice@example.com',
         sshPublicKey: SSH_KEY,
+        ageRecipient: AGE_RECIPIENT,
         authorizedUsers: ['bob'],
       },
       bob: {
         email: 'bob@example.com',
         sshPublicKey: `${SSH_KEY} bob@example.com`,
+        ageRecipient: AGE_RECIPIENT,
         authorizedUsers: [],
       },
     },
@@ -106,6 +129,7 @@ it('User.withOverrides applies account and contact overrides', () => {
     {
       email: 'alice@example.com',
       sshPublicKey: SSH_KEY,
+      ageRecipient: AGE_RECIPIENT,
       authorizedUsers: [],
     },
     {},

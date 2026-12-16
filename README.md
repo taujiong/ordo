@@ -12,8 +12,10 @@ Ordo is an agent-driven, declarative build system for a personal homelab:
 
 - **Single source of truth.** `config/manifest.yaml` defines hosts, users, home and static settings, and service options once and drives Nix, OpenTofu, and the `ordo` CLI.
 - **Generated inputs.** `ordo host deploy` renders `config/nix.json`,
-  `config/hosts/<host>/host.json`, and `config/homes/<person>@<host>.json`; `ordo tofu` renders
-  `config/tofu.json`. All are generated outputs; never edit them by hand.
+  `config/hosts/<host>/host.json`, `config/homes/<person>@<host>.json`, and `config/.sops.yaml`;
+  config-reading `ordo tofu` commands render `config/tofu.json` and `config/.sops.yaml` (`fmt`,
+  `version`, leading flags, and empty arguments skip generation). All are generated outputs;
+  never edit them by hand.
 - **Agent driven.** The repository documents its own conventions in its `AGENTS.md` files, and `ordo` gives an agent a thin, scriptable interface to Nix and OpenTofu.
 - **Declarative.** Desired state lives in `config/` and `opentofu/`; commands converge the machines to it instead of mutating them by hand.
 - **Reproducible.** Nix flakes and a pnpm workspace pin the toolchain through lockfiles; with the same `config/` inputs, the same repository renders the same environment.
@@ -52,7 +54,7 @@ A **guest** can run the dev shell and guest bootstrap but cannot deploy.
 
 `config/manifest.yaml` is the only hand-edited manifest. Each host's `nixHostConfigurations`
 and its user's `nixHomeConfigurations` entries are sparse; the CLI supplies defaults and
-generates the complete Nix and OpenTofu inputs. Host non-service options live under
+generates the complete Nix and OpenTofu inputs plus `config/.sops.yaml`. Host non-service options live under
 `nixHostConfigurations.custom.*` (for example `custom.traefik.enable`), host services under
 `nixHostConfigurations.services.*` (for example `services.traefik.dynamicConfigOptions`), and
 home options under `hosts.<host>.user.nixHomeConfigurations.custom.*`. Defaults:
@@ -68,32 +70,40 @@ home options under `hosts.<host>.user.nixHomeConfigurations.custom.*`. Defaults:
 is mandatory. `ordo host deploy` writes the generated host module next to it as
 `config/hosts/<host>/host.json` and the generated home module as
 `config/homes/<person>@<host>.json`. If you rename a host or user, rename the matching
-`hosts/<host>/`, `homes/<person>@<host>.nix`, `secrets/hosts/<host>.yaml`,
-`secrets/users/<person>.yaml`, and `.sops.yaml` creation rule too; the next generation writes
-the new JSON files and the old ones can be deleted.
+`hosts/<host>/`, `homes/<person>@<host>.nix`, `secrets/hosts/<host>.yaml`, and
+`secrets/users/<person>.yaml` too; the next generation writes the new JSON files and
+`.sops.yaml` creation rules, and the old files can be deleted.
 
 ### Secrets
 
-`config/.sops.yaml` holds the SOPS recipients and creation rules. The Nix sops modules read the
-target identity from `~/.ssh/id_<login>` through `sops.age.sshKeyPaths`, so derive host and user
-recipients from the SSH public key whose private key is installed there:
+`config/.sops.yaml` holds the SOPS recipients and creation rules and is generated from
+`config/manifest.yaml`: each user record supplies an age X25519 `ageRecipient`; host rules
+trust the host's resolved user, user rules trust the user, and the tofu wildcard rule trusts
+`home.admins`. The Nix sops modules
+read the target identity from `~/.ssh/id_<login>` through `sops.age.sshKeyPaths`, so derive
+host and user recipients from the SSH public key whose private key is installed there:
 
 ```bash
 nix shell nixpkgs#ssh-to-age -c ssh-to-age -i ~/.ssh/id_<user>.pub
 ```
 
-The OpenTofu stage files are different: `ordo` decrypts the invoked stage's file locally with
-the author's age key, so use that recipient for `secrets/tofu/<stage>.yaml`. The CLI reads that
-local key through `sops` (default `~/.config/sops/age/keys.txt`, or `SOPS_AGE_KEY_FILE`). A
-standalone key from `age-keygen` is not read on a host unless you also add `sops.age.keyFile` or
-`sops.age.keyCmd`.
+Put the result in `users.<name>.ageRecipient`. The OpenTofu stage files are different: `ordo`
+decrypts the invoked stage's file locally with the author's age key, so `home.admins` must
+include at least one user whose `ageRecipient` matches the local key that decrypts
+`secrets/tofu/<stage>.yaml`. The
+CLI reads that local key through `sops` (default `~/.config/sops/age/keys.txt`, or
+`SOPS_AGE_KEY_FILE`). A standalone key from `age-keygen` is not read on a host unless you also
+add `sops.age.keyFile` or `sops.age.keyCmd`.
 
 `ordo host deploy` discovers the host and user sops keys by evaluating the Nix declarations and
 generates missing or empty values interactively. Credential-reading `ordo tofu <stage>`
 commands use the static `tofuStageDefinitions` map. Non-interactive runs fail with the missing
 file:key list. A new host or user Nix sops key, or a new tofu credential, needs a definition in
 `apps/cli/src/blueprints/secret.ts`; a tofu credential also needs its key in
-`tofuStageDefinitions`. The CLI never manages creation rules.
+`tofuStageDefinitions`. `SecretService.generateConfig` writes `config/.sops.yaml` during
+`ordo host deploy` and config-reading `ordo tofu` commands (including `validate`); it writes
+only the configuration and does not re-encrypt existing secret files, so run
+`sops --config config/.sops.yaml updatekeys <file>` on them after changing recipients.
 
 | File                           | Keys                                                                                                                                                                                                                            |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -122,8 +132,8 @@ nix eval --raw \
 
 Use `nixosConfigurations.<host>` for a Linux host and `darwinConfigurations.<host>` for a
 Darwin host; a host exists in exactly one of the two attributes. Generation runs before sops
-discovery, so the generated files are refreshed even if the later secret check or deploy fails.
-Direct `nix eval` does not check that they are current.
+discovery, so the generated files, including `.sops.yaml`, are refreshed even if the later
+secret check or deploy fails. Direct `nix eval` does not check that they are current.
 
 The deployment flake has no `checks` output; these evaluations are its validation. OpenTofu
 validation generates its own input:
@@ -134,7 +144,7 @@ ordo tofu platform validate
 ```
 
 Both stages need the private `config/manifest.yaml`; a guest clone without `config/` cannot
-generate `tofu.json`, and the pre-commit hook skips validation in that case.
+generate `tofu.json` or `.sops.yaml`, and the pre-commit hook skips validation in that case.
 
 Never commit `config/`. `config/` being Git-ignored is not encryption: the secret discovery
 override and the temporary deploy tree copy the config into the world-readable Nix store and the

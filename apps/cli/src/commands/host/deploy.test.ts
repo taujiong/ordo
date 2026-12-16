@@ -14,7 +14,7 @@ import {
   SopsDiscoveryError,
 } from '#/services/nix.ts'
 import type { NixApi } from '#/services/nix.ts'
-import { SecretAccessError, SecretService } from '#/services/secret.ts'
+import { SecretAccessError, SecretConfigError, SecretService } from '#/services/secret.ts'
 import type { SecretApi, SecretRequirement } from '#/services/secret.ts'
 import {
   CliTestLayer,
@@ -97,6 +97,10 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
           events.push('ensure')
           ensureCalls.push(requirements)
         }),
+      Effect.sync(() => {
+        events.push('generateConfig')
+        return '/repo/config/.sops.yaml'
+      }),
     )
     const runner = makeRunner((command, args, options) =>
       Effect.sync(() => {
@@ -116,6 +120,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
 
         expect(events).toEqual([
           'generateManifest',
+          'generateConfig',
           'getSopsSecrets',
           'ensure',
           'prepare',
@@ -241,6 +246,48 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
           'The Nix manifest could not be generated',
         )
         expect(events).toEqual([])
+        expect(calls).toHaveLength(0)
+      }),
+    )
+  })
+
+  it.effect('does not discover when generating the sops configuration fails', () => {
+    const calls: RunnerCall[] = []
+    const events: string[] = []
+    const nix = makeNix(
+      Effect.die('prepare must not run'),
+      () => {
+        events.push('getSopsSecrets')
+        return Effect.die('discovery must not run')
+      },
+      Effect.sync(() => {
+        events.push('generateManifest')
+        return '/repo/config/nix.json'
+      }),
+    )
+    const secret = makeSecret(
+      () => Effect.die('the secret service must not decrypt'),
+      () => {
+        events.push('ensure')
+        return Effect.die('ensure must not run')
+      },
+      Effect.fail(SecretConfigError.make({ cause: new Error('bad manifest') })),
+    )
+
+    return withCliServices(
+      recordExecute(calls),
+      makeManifest(),
+      nix,
+      secret,
+    )(
+      Effect.gen(function* () {
+        const error = yield* runDeploy(['intel-nixos']).pipe(Effect.flip)
+
+        expectUserError(error)
+        expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
+          'The sops configuration could not be generated',
+        )
+        expect(events).toEqual(['generateManifest'])
         expect(calls).toHaveLength(0)
       }),
     )

@@ -8,9 +8,10 @@ import { darwinHost, nixosHost } from '#/test-support.ts'
 
 const SSH_KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com'
+const AGE_RECIPIENT = 'age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq'
 
 const validData: ManifestData = {
-  home: { timeZone: 'UTC' },
+  home: { timeZone: 'UTC', admins: ['alice'] },
   static: {
     network: { domain: 'example.com' },
     smtp: { host: 'smtp.example.com', user: 'alice', starttlsPort: 587 },
@@ -30,11 +31,13 @@ const validData: ManifestData = {
     alice: {
       email: 'alice@example.com',
       sshPublicKey: SSH_KEY,
+      ageRecipient: AGE_RECIPIENT,
       authorizedUsers: ['bob'],
     },
     bob: {
       email: 'bob@example.com',
       sshPublicKey: SSH_KEY,
+      ageRecipient: 'age1qgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpquuzgag',
       authorizedUsers: [],
     },
   },
@@ -61,9 +64,9 @@ it.effect('exposes the decoded source for the renderers', () =>
   }),
 )
 
-it.effect('allows empty hosts and users', () =>
+it.effect('allows empty hosts', () =>
   Effect.gen(function* () {
-    const manifest = yield* resolveManifest({ ...validData, hosts: {}, users: {} })
+    const manifest = yield* resolveManifest({ ...validData, hosts: {} })
 
     expect(manifest.hostNames).toEqual([])
   }),
@@ -89,7 +92,14 @@ it.effect('rejects an invalid user key in the record key', () =>
   Effect.gen(function* () {
     const error = yield* resolveManifest({
       ...validData,
-      users: { 'Bad-': { email: 'bad@example.com', sshPublicKey: SSH_KEY, authorizedUsers: [] } },
+      users: {
+        'Bad-': {
+          email: 'bad@example.com',
+          sshPublicKey: SSH_KEY,
+          ageRecipient: AGE_RECIPIENT,
+          authorizedUsers: [],
+        },
+      },
     }).pipe(Effect.flip)
 
     expect(error.issues).toEqual([
@@ -169,6 +179,7 @@ it.effect('formats array indexes in schema paths', () =>
         alice: {
           email: 'alice@example.com',
           sshPublicKey: SSH_KEY,
+          ageRecipient: AGE_RECIPIENT,
           authorizedUsers: [42],
         },
       },
@@ -223,6 +234,7 @@ it.effect('rejects an authorized user that is not a user', () =>
         alice: {
           email: 'alice@example.com',
           sshPublicKey: SSH_KEY,
+          ageRecipient: AGE_RECIPIENT,
           authorizedUsers: ['carol'],
         },
       },
@@ -231,6 +243,28 @@ it.effect('rejects an authorized user that is not a user', () =>
     expect(error.issues).toEqual([
       { path: 'users.alice.authorizedUsers[0]', message: "Unknown user 'carol'" },
     ])
+  }),
+)
+
+it.effect('rejects a home admin that is not a user', () =>
+  Effect.gen(function* () {
+    const error = yield* resolveManifest({
+      ...validData,
+      home: { ...validData.home, admins: ['alice', 'carol'] },
+    }).pipe(Effect.flip)
+
+    expect(error.issues).toEqual([{ path: 'home.admins[1]', message: "Unknown user 'carol'" }])
+  }),
+)
+
+it.effect('rejects an empty home admin list', () =>
+  Effect.gen(function* () {
+    const error = yield* resolveManifest({
+      ...validData,
+      home: { ...validData.home, admins: [] },
+    }).pipe(Effect.flip)
+
+    expect(error.issues).toEqual([{ path: 'home.admins[0]', message: 'Missing key' }])
   }),
 )
 
@@ -247,6 +281,7 @@ it.effect('collects every reference issue in one error, sorted by name', () =>
         alice: {
           email: 'alice@example.com',
           sshPublicKey: SSH_KEY,
+          ageRecipient: AGE_RECIPIENT,
           authorizedUsers: ['erin'],
         },
       },

@@ -117,7 +117,8 @@ export const makeHostLayer = (manifest: ManifestApi = makeManifest()) =>
 export const makeSecret = (
   decrypt: SecretApi['decrypt'],
   ensure: SecretApi['ensure'] = () => Effect.void,
-) => SecretService.of({ decrypt, ensure })
+  generateConfig: SecretApi['generateConfig'] = Effect.succeed('/repo/config/.sops.yaml'),
+) => SecretService.of({ decrypt, ensure, generateConfig })
 
 const enterInput: Terminal.UserInput = {
   input: Option.none(),
@@ -209,7 +210,7 @@ export const darwinHost = (person: string) => ({
 
 /** A schema-valid manifest used by CLI command tests. */
 export const validManifest: ManifestData = {
-  home: { timeZone: 'UTC' },
+  home: { timeZone: 'UTC', admins: ['alice'] },
   static: {
     network: { domain: 'example.com' },
     smtp: { host: 'smtp.example.com', user: 'alice', starttlsPort: 587 },
@@ -230,6 +231,7 @@ export const validManifest: ManifestData = {
       email: 'alice@example.com',
       sshPublicKey:
         'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaIWaegRfx09o2N4ZRoLU35YiFdUuMtQZASqoj4UJub alice@example.com',
+      ageRecipient: 'age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq',
       authorizedUsers: [],
     },
   },

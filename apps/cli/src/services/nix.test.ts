@@ -261,6 +261,8 @@ it.effect('generates the manifest metadata and the host and home modules', () =>
 
       expect(file).toBe(path.join(root, 'config/nix.json'))
       expect(Object.keys(nixJson)).toEqual(['home', 'static', 'hosts'])
+      expect(nixJson.home).toEqual({ timeZone: 'UTC' })
+      expect(nixJson.home).not.toHaveProperty('admins')
       expect(nixJson.hosts['intel-nixos']).toEqual({
         name: 'intel-nixos',
         system: 'x86_64-linux',
@@ -277,6 +279,7 @@ it.effect('generates the manifest metadata and the host and home modules', () =>
           ],
         },
       })
+      expect(nixJson.hosts['intel-nixos'].user).not.toHaveProperty('ageRecipient')
       expect(nixJson).not.toHaveProperty('nixosConfigurations')
       expect(nixJson).not.toHaveProperty('darwinConfigurations')
       expect(nixJson).not.toHaveProperty('users')

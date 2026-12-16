@@ -151,6 +151,7 @@ export const TofuLive = Layer.effect(
 
           if (manifestExists || !initializesWithoutBackend) {
             yield* generateManifest
+            yield* secretService.generateConfig
           }
         }
 

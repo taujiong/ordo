@@ -34,10 +34,11 @@ service options. Its source schema and decoded model live in `apps/cli/src/model
 platform schemas and their defaults live in `apps/cli/src/blueprints/nix.ts`
 (`NixLinuxConfigurationSchema`, `NixDarwinConfigurationSchema`, and
 `NixHomeManagerConfigurationSchema`). The CLI reads the
-manifest to resolve `ordo host deploy` host names, to render the generated JSON inputs, and,
-for deploy, to discover the sops secrets. It validates manifest-internal references at parse
-time: every `hosts.<host>.user.person` and every `users.<user>.authorizedUsers` entry must name
-an existing record. It does not validate host files.
+manifest to resolve `ordo host deploy` host names, to render the generated JSON inputs and
+`config/.sops.yaml`, and, for deploy, to discover the sops secrets. It validates
+manifest-internal references at parse time: every `hosts.<host>.user.person`, every
+`users.<user>.authorizedUsers` entry, and every `home.admins` entry must name an existing record.
+It does not validate host files.
 
 - `config/hosts/<host>/`: `default.nix` plus what it imports, including the generated `./host.json` via `(lib.modules.importJSON ./host.json)` as the last `imports` entry, and the native NixOS or nix-darwin settings that are not manifest data.
 - `config/homes/<person>@<host>.nix`: native home-manager settings for the host's resolved user, such as `home.stateVersion`; mandatory. Generated home options come from `hosts.<host>.user.nixHomeConfigurations.custom.*` and live in `config/homes/<person>@<host>.json`.
@@ -54,23 +55,28 @@ an existing record. It does not validate host files.
   expands the full platform surface into the generated host and home modules, so Nix always
   receives explicit values. Keep the CLI schema in sync with `nix/` by hand when an option
   changes.
-- `config/nix.json`, `config/hosts/<host>/host.json`, `config/homes/<person>@<host>.json`, and
-  `config/tofu.json` are generated inputs written with normal permissions, not source; do not
-  edit them by hand. `ordo host deploy` writes the
-  Nix inputs before sops discovery; `ordo tofu` writes `tofu.json` before commands that read
-  configuration. `nix.json` holds `home`, `static`, and the per-host
-  `name`/`system`/`fqdn`/`mailFrom`/resolved `user`; the host and home modules hold the
-  expanded `custom.*` surface and the native Traefik dynamic config. `tofu.json` holds
-  `network.domain`, the host keys, and the precomputed `tailscale.exitNodes`.
+- `config/nix.json`, `config/hosts/<host>/host.json`, `config/homes/<person>@<host>.json`,
+  `config/tofu.json`, and `config/.sops.yaml` are generated inputs written with normal
+  permissions, not source; do not edit them by hand. `ordo host deploy` writes the Nix inputs
+  and `config/.sops.yaml` before sops discovery; `ordo tofu` writes `config/tofu.json` and
+  `config/.sops.yaml` before commands that read configuration. `nix.json` holds `home.timeZone`,
+  `static`, and the per-host `name`/`system`/`fqdn`/`mailFrom`/resolved `user`; the host and
+  home modules hold the expanded `custom.*` surface and the native Traefik dynamic config.
+  `tofu.json` holds `network.domain`, the host keys, and the precomputed
+  `tailscale.exitNodes`. `.sops.yaml` holds an age anchor for every user and creation rules for
+  hosts, tofu files, and users.
 - `internal.*` options (currently `internal.restic`) are module-internal and are configured from a host's `default.nix` or the service modules, never from the manifest.
-- `config/secrets/{hosts,users,tofu}/<name>.yaml`: SOPS-encrypted values; `hosts/` uses the host name, `users/` the person, and `tofu/` the stage. `config/.sops.yaml` holds the recipients and creation rules. Read a file with `sops --config config/.sops.yaml decrypt --output-type json config/secrets/<id>.yaml`.
-- `ordo host deploy` evaluates the Nix sops declarations to discover the host and user keys it needs; credential-reading `ordo tofu <stage>` commands use the static `tofuStageDefinitions` map in `apps/cli/src/blueprints/tofu.ts`. Both generate and write missing or empty values interactively from the definitions in `apps/cli/src/blueprints/secret.ts`. Non-interactive runs fail with the missing file:key list. A new host or user Nix sops key, or a new tofu credential, needs a definition there; a tofu credential also needs its key in `tofuStageDefinitions`. The CLI never manages creation rules.
+- `config/secrets/{hosts,users,tofu}/<name>.yaml`: SOPS-encrypted values; `hosts/` uses the host name, `users/` the person, and `tofu/` the stage. `config/.sops.yaml` is generated from the manifest: every user contributes an age anchor from `ageRecipient`, host rules use `hosts.<host>.user.person`, user rules use that user, and the tofu wildcard rule uses `home.admins`. Read a file with `sops --config config/.sops.yaml decrypt --output-type json config/secrets/<id>.yaml`.
+- `ordo host deploy` evaluates the Nix sops declarations to discover the host and user keys it needs; credential-reading `ordo tofu <stage>` commands use the static `tofuStageDefinitions` map in `apps/cli/src/blueprints/tofu.ts`. Both generate and write missing or empty values interactively from the definitions in `apps/cli/src/blueprints/secret.ts`. Non-interactive runs fail with the missing file:key list. A new host or user Nix sops key, or a new tofu credential, needs a definition there; a tofu credential also needs its key in `tofuStageDefinitions`. `SecretService.generateConfig` writes only `config/.sops.yaml`; it does not re-encrypt existing secret files, so run `sops --config config/.sops.yaml updatekeys <file>` on them after changing recipients.
 - `manifest.hosts.<host>.user` selects a `manifest.users` entry with `person`; `name` and
   `email` override the login account and contact address and default to `person` and the
-  person's email. `authorizedUsers` adds SSH keys to a host's account; the manifest model
-  resolves them into `authorizedSshKeys` in `nix.json`. Host and user record keys,
+  person's email. Each user record requires `email`, `sshPublicKey`, its age X25519
+  `ageRecipient`, and `authorizedUsers`; `home.admins` is a non-empty list of users trusted for
+  `secrets/tofu/` files. `authorizedUsers` adds SSH keys to a host's account; the manifest model resolves
+  them into `authorizedSshKeys` in `nix.json`. Host and user record keys,
   `hosts.<host>.user.person`, `hosts.<host>.user.name`, `users.<user>.authorizedUsers`
-  entries, and `manifest.static.smtp.user` are lowercase identifiers of at most 12 characters.
+  entries, `home.admins` entries, and `manifest.static.smtp.user` are lowercase identifiers of
+  at most 12 characters.
 
 `config/` is private and gitignored: keep it out of Git and never force-add it. Never store
 secret plaintext in `config/`: the secret discovery override and the temporary deploy tree
@@ -96,5 +102,5 @@ see only staged paths, and it does not evaluate Nix. For a `nix/`, `config/`, or
 input change, run `nix flake check --all-systems --no-build` for the root dev shell and
 evaluate the host drvPaths described in `nix/AGENTS.md`, using `--override-input configRoot
 path:$PWD/config` after regenerating `config/nix.json`, `config/hosts/<host>/host.json`, and
-`config/homes/<person>@<host>.json` through a `ordo host deploy` preview. The deployment
+`config/homes/<person>@<host>.json`, and `config/.sops.yaml` through a `ordo host deploy` preview. The deployment
 flake has no `checks` output, so evaluation is its validation gate.

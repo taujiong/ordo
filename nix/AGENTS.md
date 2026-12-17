@@ -44,8 +44,8 @@ working tree without Git filtering.
 `nixHostConfigurations.custom.*`, host services under `nixHostConfigurations.services.*`, and
 home options under `hosts.<host>.user.nixHomeConfigurations.custom.*`.
 `apps/cli/src/blueprints/nix.ts` supplies the platform defaults
-(`NixLinuxConfigurationSchema`, `NixDarwinConfigurationSchema`, and
-`NixHomeManagerConfigurationSchema`) and `NixService` expands the full platform surface into
+(`NixOSConfigurationSchema`, `NixDarwinConfigurationSchema`, and
+`HomeManagerConfigurationSchema`) and `NixService` expands the full platform surface into
 `config/hosts/<host>/host.json` and `config/homes/<person>@<host>.json`. The generated files
 therefore remain explicit even though the source omits defaults. Keep the CLI schema in sync
 with `nix/` by hand when an option changes. Each domain declares its own options: NixOS modules

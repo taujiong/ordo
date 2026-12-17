@@ -3,14 +3,14 @@ import * as Effect from 'effect/Effect'
 import * as Schema from 'effect/Schema'
 
 import {
+  HomeManagerConfigurationSchema,
   NixDarwinConfigurationSchema,
-  NixHomeManagerConfigurationSchema,
-  NixLinuxConfigurationSchema,
+  NixOSConfigurationSchema,
   UnsupportedNixSystemError,
   resolveNixSystemConfigurationAttr,
 } from '#/blueprints/nix.ts'
 
-const linuxDefaults = {
+const nixosDefaults = {
   custom: {
     msmtp: { enable: true },
     openssh: { enable: true },
@@ -35,11 +35,11 @@ const darwinDefaults = {
 it.effect('resolves a supported system to its Nix flake output', () =>
   Effect.gen(function* () {
     const darwin = yield* resolveNixSystemConfigurationAttr('aarch64-darwin')
-    const linux = yield* resolveNixSystemConfigurationAttr('aarch64-linux')
+    const nixos = yield* resolveNixSystemConfigurationAttr('aarch64-linux')
     const x64 = yield* resolveNixSystemConfigurationAttr('x86_64-linux')
 
     expect(darwin).toBe('darwinConfigurations')
-    expect(linux).toBe('nixosConfigurations')
+    expect(nixos).toBe('nixosConfigurations')
     expect(x64).toBe('nixosConfigurations')
 
     const error = yield* resolveNixSystemConfigurationAttr('mips-linux').pipe(Effect.flip)
@@ -50,19 +50,19 @@ it.effect('resolves a supported system to its Nix flake output', () =>
   }),
 )
 
-it.effect('NixLinuxConfigurationSchema applies every default', () =>
+it.effect('NixOSConfigurationSchema applies every default', () =>
   Effect.gen(function* () {
-    const config = yield* Schema.decodeEffect(NixLinuxConfigurationSchema, {
+    const config = yield* Schema.decodeEffect(NixOSConfigurationSchema, {
       onExcessProperty: 'error',
     })({})
 
-    expect(config).toEqual(linuxDefaults)
+    expect(config).toEqual(nixosDefaults)
   }),
 )
 
-it.effect('NixLinuxConfigurationSchema merges sparse overrides over the defaults', () =>
+it.effect('NixOSConfigurationSchema merges sparse overrides over the defaults', () =>
   Effect.gen(function* () {
-    const config = yield* Schema.decodeEffect(NixLinuxConfigurationSchema, {
+    const config = yield* Schema.decodeEffect(NixOSConfigurationSchema, {
       onExcessProperty: 'error',
     })({
       custom: {
@@ -81,9 +81,9 @@ it.effect('NixLinuxConfigurationSchema merges sparse overrides over the defaults
   }),
 )
 
-it.effect('NixLinuxConfigurationSchema rejects an unknown Traefik key', () =>
+it.effect('NixOSConfigurationSchema rejects an unknown Traefik key', () =>
   Effect.gen(function* () {
-    const error = yield* Schema.decodeUnknownEffect(NixLinuxConfigurationSchema, {
+    const error = yield* Schema.decodeUnknownEffect(NixOSConfigurationSchema, {
       onExcessProperty: 'error',
     })({
       custom: { traefik: { enable: true } },
@@ -104,9 +104,9 @@ it.effect('NixLinuxConfigurationSchema rejects an unknown Traefik key', () =>
   }),
 )
 
-it.effect('NixLinuxConfigurationSchema defaults router entrypoints to https', () =>
+it.effect('NixOSConfigurationSchema defaults router entrypoints to https', () =>
   Effect.gen(function* () {
-    const config = yield* Schema.decodeEffect(NixLinuxConfigurationSchema, {
+    const config = yield* Schema.decodeEffect(NixOSConfigurationSchema, {
       onExcessProperty: 'error',
     })({
       custom: { traefik: { enable: true } },
@@ -133,9 +133,9 @@ it.effect('NixLinuxConfigurationSchema defaults router entrypoints to https', ()
   }),
 )
 
-it.effect('NixLinuxConfigurationSchema rejects non-https router entrypoints', () =>
+it.effect('NixOSConfigurationSchema rejects non-https router entrypoints', () =>
   Effect.gen(function* () {
-    const error = yield* Schema.decodeUnknownEffect(NixLinuxConfigurationSchema, {
+    const error = yield* Schema.decodeUnknownEffect(NixOSConfigurationSchema, {
       onExcessProperty: 'error',
     })({
       custom: { traefik: { enable: true } },
@@ -194,9 +194,9 @@ it.effect('NixDarwinConfigurationSchema decodes its surface and rejects NixOS-on
   }),
 )
 
-it.effect('NixHomeManagerConfigurationSchema defaults to injecting access tokens', () =>
+it.effect('HomeManagerConfigurationSchema defaults to injecting access tokens', () =>
   Effect.gen(function* () {
-    const config = yield* Schema.decodeEffect(NixHomeManagerConfigurationSchema, {
+    const config = yield* Schema.decodeEffect(HomeManagerConfigurationSchema, {
       onExcessProperty: 'error',
     })({})
 

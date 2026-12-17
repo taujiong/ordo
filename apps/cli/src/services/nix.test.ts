@@ -255,7 +255,7 @@ it.effect('generates the manifest metadata and the host and home modules', () =>
       const parse = (text: string) => JSON.parse(text)
 
       const nixJson = parse(yield* read('nix.json'))
-      const linuxHost = parse(yield* read('hosts/intel-nixos/host.json'))
+      const nixosHostJson = parse(yield* read('hosts/intel-nixos/host.json'))
       const darwinHost = parse(yield* read('hosts/m1-mac/host.json'))
       const home = parse(yield* read('homes/alice@intel-nixos.json'))
 
@@ -283,7 +283,7 @@ it.effect('generates the manifest metadata and the host and home modules', () =>
       expect(nixJson).not.toHaveProperty('nixosConfigurations')
       expect(nixJson).not.toHaveProperty('darwinConfigurations')
       expect(nixJson).not.toHaveProperty('users')
-      expect(linuxHost).toEqual({
+      expect(nixosHostJson).toEqual({
         custom: {
           msmtp: { enable: true },
           openssh: { enable: true },
@@ -324,16 +324,16 @@ it.effect('passes the traefik dynamic config through the host module', () => {
     },
   }
 
-  const linux = nixosHost('alice')
+  const nixos = nixosHost('alice')
   const darwin = darwinHost('alice')
   const data: ManifestData = {
     ...validManifest,
     hosts: {
       'intel-nixos': {
-        ...linux,
+        ...nixos,
         nixHostConfigurations: {
-          ...linux.nixHostConfigurations,
-          custom: { ...linux.nixHostConfigurations.custom, traefik: { enable: true } },
+          ...nixos.nixHostConfigurations,
+          custom: { ...nixos.nixHostConfigurations.custom, traefik: { enable: true } },
           services: { traefik: { dynamicConfigOptions } },
         },
       },
@@ -359,12 +359,12 @@ it.effect('passes the traefik dynamic config through the host module', () => {
       const read = (relative: string) =>
         fileSystem.readFileString(path.join(root, 'config', relative))
 
-      const linuxHost = JSON.parse(yield* read('hosts/intel-nixos/host.json'))
+      const nixosHostJson = JSON.parse(yield* read('hosts/intel-nixos/host.json'))
       const darwinHost = JSON.parse(yield* read('hosts/m1-mac/host.json'))
 
-      expect(linuxHost.custom.traefik).toEqual({ enable: true })
-      expect(linuxHost.custom).not.toHaveProperty('traefik.dynamicConfigOptions')
-      expect(linuxHost.services).toEqual({ traefik: { dynamicConfigOptions } })
+      expect(nixosHostJson.custom.traefik).toEqual({ enable: true })
+      expect(nixosHostJson.custom).not.toHaveProperty('traefik.dynamicConfigOptions')
+      expect(nixosHostJson.services).toEqual({ traefik: { dynamicConfigOptions } })
       expect(darwinHost.custom.traefik).toEqual({ enable: true })
       expect(darwinHost.services).toEqual({ traefik: { dynamicConfigOptions } })
     }).pipe(provideNix(Effect.succeed(root), undefined, makeManifest(data))),
@@ -372,16 +372,16 @@ it.effect('passes the traefik dynamic config through the host module', () => {
 })
 
 it.effect('writes an empty traefik dynamic config when enabled without options', () => {
-  const linux = nixosHost('alice')
+  const nixos = nixosHost('alice')
   const data: ManifestData = {
     ...validManifest,
     hosts: {
       ...validManifest.hosts,
       'intel-nixos': {
-        ...linux,
+        ...nixos,
         nixHostConfigurations: {
-          ...linux.nixHostConfigurations,
-          custom: { ...linux.nixHostConfigurations.custom, traefik: { enable: true } },
+          ...nixos.nixHostConfigurations,
+          custom: { ...nixos.nixHostConfigurations.custom, traefik: { enable: true } },
         },
       },
     },
@@ -405,16 +405,16 @@ it.effect('writes an empty traefik dynamic config when enabled without options',
 })
 
 it.effect('expands default router entrypoints in the generated host module', () => {
-  const linux = nixosHost('alice')
+  const nixos = nixosHost('alice')
   const data = {
     ...validManifest,
     hosts: {
       ...validManifest.hosts,
       'intel-nixos': {
-        ...linux,
+        ...nixos,
         nixHostConfigurations: {
-          ...linux.nixHostConfigurations,
-          custom: { ...linux.nixHostConfigurations.custom, traefik: { enable: true } },
+          ...nixos.nixHostConfigurations,
+          custom: { ...nixos.nixHostConfigurations.custom, traefik: { enable: true } },
           services: {
             traefik: {
               dynamicConfigOptions: {
@@ -455,14 +455,14 @@ it.effect('expands default router entrypoints in the generated host module', () 
 })
 
 it.effect('passes the home custom surface through the home module', () => {
-  const linux = nixosHost('alice')
+  const nixos = nixosHost('alice')
   const data: ManifestData = {
     ...validManifest,
     hosts: {
       'intel-nixos': {
-        ...linux,
+        ...nixos,
         user: {
-          ...linux.user,
+          ...nixos.user,
           nixHomeConfigurations: { custom: { nix: { injectAccessTokens: false } } },
         },
       },

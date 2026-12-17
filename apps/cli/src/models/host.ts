@@ -7,11 +7,11 @@ import * as SchemaGetter from 'effect/SchemaGetter'
 import type * as SchemaIssue from 'effect/SchemaIssue'
 
 import {
+  HomeManagerConfigurationSchema,
   NixDarwinConfigurationSchema,
   NixDarwinSystemsSchema,
-  NixHomeManagerConfigurationSchema,
-  NixLinuxConfigurationSchema,
-  NixLinuxSystemsSchema,
+  NixOSConfigurationSchema,
+  NixOSSystemsSchema,
   NixSupportedSystemsSchema,
 } from '#/blueprints/nix.ts'
 import type { User } from '#/models/user.ts'
@@ -22,12 +22,12 @@ export const HostUserSpecSchema = Schema.Struct({
   person: UserNameSchema,
   name: Schema.optional(UserNameSchema),
   email: Schema.optional(EmailSchema),
-  nixHomeConfigurations: NixHomeManagerConfigurationSchema,
+  nixHomeConfigurations: HomeManagerConfigurationSchema,
 })
 
-const LinuxHostSchema = Schema.Struct({
-  system: NixLinuxSystemsSchema,
-  nixHostConfigurations: NixLinuxConfigurationSchema,
+const NixOSHostSchema = Schema.Struct({
+  system: NixOSSystemsSchema,
+  nixHostConfigurations: NixOSConfigurationSchema,
   user: HostUserSpecSchema,
 })
 
@@ -43,7 +43,7 @@ const HostBaseSchema = Schema.Struct({
   user: HostUserSpecSchema,
 })
 
-const HostUnionSchema = Schema.Union([LinuxHostSchema, DarwinHostSchema])
+const HostUnionSchema = Schema.Union([NixOSHostSchema, DarwinHostSchema])
 export type HostData = typeof HostUnionSchema.Type
 
 /**
@@ -55,9 +55,9 @@ const decodeHost = (input: unknown): Effect.Effect<HostData, SchemaIssue.Issue> 
   const system = Predicate.isObject(input) ? input['system'] : undefined
   const options = { errors: 'all', onExcessProperty: 'error' } as const
 
-  if (Schema.is(NixLinuxSystemsSchema)(system)) {
+  if (Schema.is(NixOSSystemsSchema)(system)) {
     return Schema.decodeUnknownEffect(
-      LinuxHostSchema,
+      NixOSHostSchema,
       options,
     )(input).pipe(Effect.mapError((error) => error.issue))
   }

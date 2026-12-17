@@ -285,17 +285,17 @@ it.effect('excludes hosts that do not enable and advertise an exit node', () =>
       const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'ordo-tofu-test-' })
       yield* fileSystem.makeDirectory(path.join(root, 'config'), { recursive: true })
 
-      const linux = nixosHost('alice')
+      const nixos = nixosHost('alice')
       const darwin = darwinHost('alice')
       const data: ManifestData = {
         ...validManifest,
         hosts: {
           'intel-nixos': {
-            ...linux,
+            ...nixos,
             nixHostConfigurations: {
-              ...linux.nixHostConfigurations,
+              ...nixos.nixHostConfigurations,
               custom: {
-                ...linux.nixHostConfigurations.custom,
+                ...nixos.nixHostConfigurations.custom,
                 tailscale: { enable: true, advertiseExitNode: false },
               },
             },

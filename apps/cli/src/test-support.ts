@@ -188,7 +188,7 @@ export const darwinHostConfig = () => ({
   services: { traefik: { dynamicConfigOptions: {} } },
 })
 
-/** A schema-valid Linux host record used by manifest and service fixtures. */
+/** A schema-valid NixOS host record used by manifest and service fixtures. */
 export const nixosHost = (person: string) => ({
   system: 'x86_64-linux' as const,
   nixHostConfigurations: nixosHostConfig(),

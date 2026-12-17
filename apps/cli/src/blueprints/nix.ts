@@ -7,11 +7,11 @@ import * as Schema from 'effect/Schema'
  * system-agnostic; this blueprint rejects hosts outside these domains.
  */
 export const NIX_DARWIN_SYSTEMS = ['aarch64-darwin'] as const
-export const NIX_LINUX_SYSTEMS = ['aarch64-linux', 'x86_64-linux'] as const
-const NIX_SUPPORTED_SYSTEMS = [...NIX_DARWIN_SYSTEMS, ...NIX_LINUX_SYSTEMS] as const
+export const NIXOS_SYSTEMS = ['aarch64-linux', 'x86_64-linux'] as const
+const NIX_SUPPORTED_SYSTEMS = [...NIX_DARWIN_SYSTEMS, ...NIXOS_SYSTEMS] as const
 
 export const NixDarwinSystemsSchema = Schema.Literals(NIX_DARWIN_SYSTEMS)
-export const NixLinuxSystemsSchema = Schema.Literals(NIX_LINUX_SYSTEMS)
+export const NixOSSystemsSchema = Schema.Literals(NIXOS_SYSTEMS)
 export const NixSupportedSystemsSchema = Schema.Literals(NIX_SUPPORTED_SYSTEMS)
 
 /** A host names a system the deployment flake cannot build. */
@@ -33,7 +33,7 @@ export const resolveNixSystemConfigurationAttr = (
 ): Effect.Effect<'nixosConfigurations' | 'darwinConfigurations', UnsupportedNixSystemError> =>
   Schema.is(NixDarwinSystemsSchema)(system)
     ? Effect.succeed('darwinConfigurations')
-    : Schema.is(NixLinuxSystemsSchema)(system)
+    : Schema.is(NixOSSystemsSchema)(system)
       ? Effect.succeed('nixosConfigurations')
       : Effect.fail(UnsupportedNixSystemError.make({ system }))
 
@@ -66,7 +66,7 @@ const TraefikDynamicConfigSchema = Schema.Struct({
 })
 
 /** Every NixOS host option, mirroring the Nix option tree. */
-export const NixLinuxConfigurationSchema = Schema.Struct({
+export const NixOSConfigurationSchema = Schema.Struct({
   custom: Schema.Struct({
     msmtp: Schema.Struct({ enable: boolDefault(true) }).pipe(
       Schema.withDecodingDefault(Effect.succeed({})),
@@ -124,7 +124,7 @@ export const NixDarwinConfigurationSchema = Schema.Struct({
 }).pipe(Schema.withDecodingDefault(Effect.succeed({})))
 
 /** Every home-manager option, mirroring the Nix option tree. */
-export const NixHomeManagerConfigurationSchema = Schema.Struct({
+export const HomeManagerConfigurationSchema = Schema.Struct({
   custom: Schema.Struct({
     nix: Schema.Struct({
       injectAccessTokens: boolDefault(true),

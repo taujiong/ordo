@@ -32,8 +32,8 @@ Read the mapped file before editing; the narrowest file that establishes the pat
 `config/manifest.yaml` is the source of truth for hosts, users, home and static settings, and
 service options. Its source schema and decoded model live in `apps/cli/src/models/manifest.ts`; the
 platform schemas and their defaults live in `apps/cli/src/blueprints/nix.ts`
-(`NixLinuxConfigurationSchema`, `NixDarwinConfigurationSchema`, and
-`NixHomeManagerConfigurationSchema`). The CLI reads the
+(`NixOSConfigurationSchema`, `NixDarwinConfigurationSchema`, and
+`HomeManagerConfigurationSchema`). The CLI reads the
 manifest to resolve `ordo host deploy` host names, to render the generated JSON inputs and
 `config/.sops.yaml`, and, for deploy, to discover the sops secrets. It validates
 manifest-internal references at parse time: every `hosts.<host>.user.person`, every
@@ -47,7 +47,7 @@ It does not validate host files.
   schema, so a host can only carry the services its platform supports. Host non-service options
   live under `nixHostConfigurations.custom.*`, host services under
   `nixHostConfigurations.services.*`, and home options under
-  `hosts.<host>.user.nixHomeConfigurations.custom.*`. The schemas supply defaults (Linux enables
+  `hosts.<host>.user.nixHomeConfigurations.custom.*`. The schemas supply defaults (NixOS enables
   `openssh`, `msmtp`, and `smartd`; Darwin enables `openssh`; the remaining services and flags
   default off; home enables `nix.injectAccessTokens`). Traefik splits into
   `nixHostConfigurations.custom.traefik.enable` and native

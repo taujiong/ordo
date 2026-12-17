@@ -9,7 +9,7 @@ import { User } from '#/models/user.ts'
 import { darwinHost, nixosHost, validManifest } from '#/test-support.ts'
 import { HostNameSchema } from '#/utils/common-schemas.ts'
 
-it.effect('HostSchema decodes a Linux host record', () =>
+it.effect('HostSchema decodes a NixOS host record', () =>
   Effect.gen(function* () {
     const host = yield* Schema.decodeEffect(HostSchema)(nixosHost('alice'))
 

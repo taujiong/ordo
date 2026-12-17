@@ -61,15 +61,15 @@
   `HostError` union names no dependency error. Commands resolve hosts through it instead of
   inspecting manifest `Option` values.
 - `src/blueprints/nix.ts` defines the system contract and the Nix schemas.
-  `NIX_DARWIN_SYSTEMS` and `NIX_LINUX_SYSTEMS` list the supported systems, and
+  `NIX_DARWIN_SYSTEMS` and `NIXOS_SYSTEMS` list the supported systems, and
   `resolveNixSystemConfigurationAttr(system)` returns an Effect yielding
   `darwinConfigurations` or `nixosConfigurations`, failing with
   `UnsupportedNixSystemError`, whose message lists the supported systems.
-  `NixLinuxConfigurationSchema`, `NixDarwinConfigurationSchema`, and
-  `NixHomeManagerConfigurationSchema` are the three option schemas, covering NixOS,
+  `NixOSConfigurationSchema`, `NixDarwinConfigurationSchema`, and
+  `HomeManagerConfigurationSchema` are the three option schemas, covering NixOS,
   nix-darwin, and home-manager respectively, with defaults integrated at their definitions.
   Each mirrors the Nix option tree under `custom`, plus top-level `services` on host
-  schemas, and keeps a decoding default at every level. Defaults: Linux enables `openssh`,
+  schemas, and keeps a decoding default at every level. Defaults: NixOS enables `openssh`,
   `msmtp`, and `smartd`; `postgresql`, `vaultwarden`, `tailscale`, and `traefik` default off;
   Darwin enables `openssh` and defaults the rest off; home defaults `nix.injectAccessTokens`
   to true. In the manifest, host options live under `nixHostConfigurations.custom.*` and
@@ -81,7 +81,7 @@
   This blueprint is a leaf schema module: models and services may import it, but it must not
   import models or services. No test compares these schemas with `nix eval`, so update them
   by hand when an option changes.
-- Base schemas live in `src/utils/common-schemas.ts`: `EmailSchema`, `UserNameSchema`, `HostNameSchema`, `DomainSchema`, `PortSchema`, `Ed25519SshPublicKeySchema`, `AgeRecipientSchema`, and `TimeZoneSchema`. `AgeRecipientSchema` validates a single age X25519 recipient: `age1` followed by 58 bech32 characters with a valid bech32 checksum. `UserNameSchema` validates the manifest user identifiers, the Linux login-account override, and the SMTP user name. Composite schemas stay beside their models. Models may import the leaf blueprint schemas; services may depend on other services, and commands assemble services.
+- Base schemas live in `src/utils/common-schemas.ts`: `EmailSchema`, `UserNameSchema`, `HostNameSchema`, `DomainSchema`, `PortSchema`, `Ed25519SshPublicKeySchema`, `AgeRecipientSchema`, and `TimeZoneSchema`. `AgeRecipientSchema` validates a single age X25519 recipient: `age1` followed by 58 bech32 characters with a valid bech32 checksum. `UserNameSchema` validates the manifest user identifiers, the host login-account override, and the SMTP user name. Composite schemas stay beside their models. Models may import the leaf blueprint schemas; services may depend on other services, and commands assemble services.
 - `SecretService` resolves a `SecretLocator` (defined in `src/blueprints/secret.ts`: a host name,
   user name, or `TofuStage`) to exactly one file under `config/secrets`: `hosts/<name>.yaml`,
   `users/<name>.yaml`, or `tofu/<stage>.yaml`. The service owns that mapping; the blueprint

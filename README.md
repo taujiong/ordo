@@ -17,7 +17,7 @@ Ordo is an agent-driven, declarative build system for a personal homelab:
   `version`, leading flags, and empty arguments skip generation). All are generated outputs;
   never edit them by hand.
 - **Agent driven.** The repository documents its own conventions in its `AGENTS.md` files, and `ordo` gives an agent a thin, scriptable interface to Nix and OpenTofu.
-- **Declarative.** Desired state lives in `config/` and `opentofu/`; commands converge the machines to it instead of mutating them by hand.
+- **Declarative.** Desired state lives in `config/` and `tofu/`; commands converge the machines to it instead of mutating them by hand.
 - **Reproducible.** Nix flakes and a pnpm workspace pin the toolchain through lockfiles; with the same `config/` inputs, the same repository renders the same environment.
 
 ## Quick Start
@@ -157,7 +157,7 @@ Ordo is designed to be driven by a coding agent. Point your agent at the reposit
 
 Try prompts like:
 
-- "Explain the repository layout and how `config/manifest.yaml` drives `nix/` and `opentofu/`."
+- "Explain the repository layout and how `config/manifest.yaml` drives `nix/` and `tofu/`."
 - "Plan a deploy of `<host>`, show me the impact, and walk me through the verification."
 - "Plan a change to the `platform` OpenTofu stage and explain the impact before applying."
 - "Change the Traefik route for `<service>.<domain>` on `<host>`, then validate the change and show the activation impact."

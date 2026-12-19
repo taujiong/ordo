@@ -122,7 +122,7 @@ regenerate the inputs, then run the `nix eval`/`nix build` commands below. Gener
 before sops discovery, so the files are refreshed even if the later secret check or deploy
 fails. Direct `nix eval` does not check that the generated files are current.
 
-For a host's first deploy, follow the stage order in `opentofu/AGENTS.md`. SSH resolves non-local hosts to `hosts.<host>.fqdn` (the `<host>.host.<domain>` name consumed by `nix/home/ssh.nix` and published by `platform`); before that record exists, add a temporary `Host <host>` block with `HostName <address>` to `~/.ssh/config.local`, then remove it once `platform` creates the record. A non-NixOS target needs Nix installed because deploy-rs builds remotely.
+For a host's first deploy, follow the stage order in `tofu/AGENTS.md`. SSH resolves non-local hosts to `hosts.<host>.fqdn` (the `<host>.host.<domain>` name consumed by `nix/home/ssh.nix` and published by `platform`); before that record exists, add a temporary `Host <host>` block with `HostName <address>` to `~/.ssh/config.local`, then remove it once `platform` creates the record. A non-NixOS target needs Nix installed because deploy-rs builds remotely.
 
 1. Preview the activation: `ordo host deploy <host> -- --dry-activate`, or state the exact impact. On Darwin, `--dry-activate` only proves the build; state the activation impact explicitly. Get the user's approval before the real deploy.
 2. Deploy: `ordo host deploy <host>`.

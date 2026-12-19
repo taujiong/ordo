@@ -2,7 +2,7 @@
 
 Ordo is a personal, agent-driven homelab, not a product. `config/manifest.yaml` is the
 desired state; `nix/` renders it into NixOS, nix-darwin, and home-manager configurations;
-`opentofu/` manages the registrar nameservers, Cloudflare DNS, and the Tailscale tailnet;
+`tofu/` manages the registrar nameservers, Cloudflare DNS, and the Tailscale tailnet;
 `apps/cli/` provides the `ordo` CLI. Keep site-specific values in `config/`; the rest of the
 tree stays generic.
 
@@ -14,7 +14,7 @@ Read the mapped file before editing; the narrowest file that establishes the pat
 | ------------------------------------------------------------- | -------------------- |
 | Understand the system or change `config/manifest.yaml`        | this file            |
 | Change Nix config, host data, or home data; deploy a host     | `nix/AGENTS.md`      |
-| Change infrastructure, DNS, or tailnet; run OpenTofu          | `opentofu/AGENTS.md` |
+| Change infrastructure, DNS, or tailnet; run OpenTofu          | `tofu/AGENTS.md`     |
 | Add or change a workspace capability (CLI command or service) | `apps/cli/AGENTS.md` |
 
 ## Workflow
@@ -22,7 +22,7 @@ Read the mapped file before editing; the narrowest file that establishes the pat
 1. Make the smallest change that completes the task; leave unrelated code alone.
 2. Track new files with `git add --intent-to-add` when a Git-filtered evaluation must see
    them. The root dev flake is Git-filtered. `ordo host deploy`, `path:$PWD/nix`, the prepared
-   deploy tree, `apps/`, and `opentofu/` read the working tree directly.
+   deploy tree, `apps/`, and `tofu/` read the working tree directly.
 3. Plan or preview the change; show the plan or activation impact and get explicit approval before any `deploy` or `apply`.
 4. Verify the change after a deploy or apply; report what you observed, not the exit code.
 5. Update agent-facing docs in the same change when commands, layout, or conventions change.

@@ -353,7 +353,7 @@ it.effect('ensures and injects the stage secrets for plan', () => {
       command: 'tofu',
       args: ['plan'],
       options: {
-        cwd: '/repo/opentofu/foundation',
+        cwd: '/repo/tofu/foundation',
         env: stageValues('foundation'),
         extendEnv: true,
         stdin: 'inherit',
@@ -375,7 +375,7 @@ it.effect('injects the secret file of the invoked stage', () => {
     yield* invokeTofu(workspace, runner, secret, 'platform', ['apply'])
 
     expect(secretCalls).toEqual([{ kind: 'tofu', stage: 'platform' }])
-    expect(calls[0]?.options?.cwd).toBe('/repo/opentofu/platform')
+    expect(calls[0]?.options?.cwd).toBe('/repo/tofu/platform')
   })
 })
 

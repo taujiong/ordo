@@ -168,7 +168,7 @@ export const TofuLive = Layer.effect(
         const secrets = useSecrets ? yield* secretService.decrypt(locator) : undefined
 
         yield* commandRunner.execute('tofu', args, {
-          cwd: path.join(root, `opentofu/${stage}`),
+          cwd: path.join(root, `tofu/${stage}`),
           ...(secrets === undefined ? {} : { env: { ...secrets }, extendEnv: true }),
           stdin: 'inherit',
           stdout: 'inherit',

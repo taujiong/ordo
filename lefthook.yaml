@@ -23,13 +23,13 @@ pre-commit:
     validate-tofu:
       run: |
         if [ -f config/manifest.yaml ]; then
-          for stage in opentofu/*/; do
+          for stage in tofu/*/; do
             ordo tofu "$(basename "$stage")" validate || exit 1
           done
         fi
       glob:
-        - 'opentofu/**/*.tf'
-        - 'opentofu/**/*.tfvars'
+        - 'tofu/**/*.tf'
+        - 'tofu/**/*.tfvars'
     test-vitest:
       run: vitest run --coverage
       glob:

@@ -288,6 +288,7 @@ it.effect('generates the manifest metadata and the host and home modules', () =>
           msmtp: { enable: true },
           openssh: { enable: true },
           postgresql: { enable: false },
+          restic: { enable: false, repository: null, requiresMountsFor: [] },
           smartd: { enable: true },
           tailscale: { enable: true, advertiseExitNode: true },
           traefik: { enable: false },
@@ -305,6 +306,50 @@ it.effect('generates the manifest metadata and the host and home modules', () =>
     }).pipe(provideNix(Effect.succeed(root))),
   ),
 )
+
+it.effect('passes restic configuration through the NixOS host module', () => {
+  const nixos = nixosHost('alice')
+  const data: ManifestData = {
+    ...validManifest,
+    hosts: {
+      ...validManifest.hosts,
+      'intel-nixos': {
+        ...nixos,
+        nixHostConfigurations: {
+          ...nixos.nixHostConfigurations,
+          custom: {
+            ...nixos.nixHostConfigurations.custom,
+            restic: {
+              enable: true,
+              repository: '/data/restic',
+              requiresMountsFor: ['/data'],
+            },
+          },
+        },
+      },
+    },
+  }
+
+  return withFixture({
+    'config/manifest.yaml': 'home: { timeZone: UTC }\n',
+  })((root) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const nix = yield* NixService
+      yield* nix.generateManifest
+      const host = JSON.parse(
+        yield* fileSystem.readFileString(path.join(root, 'config/hosts/intel-nixos/host.json')),
+      )
+
+      expect(host.custom.restic).toEqual({
+        enable: true,
+        repository: '/data/restic',
+        requiresMountsFor: ['/data'],
+      })
+    }).pipe(provideNix(Effect.succeed(root), undefined, makeManifest(data))),
+  )
+})
 
 it.effect('passes the traefik dynamic config through the host module', () => {
   const dynamicConfigOptions = {

@@ -15,6 +15,7 @@ const nixosDefaults = {
     msmtp: { enable: true },
     openssh: { enable: true },
     postgresql: { enable: false },
+    restic: { enable: false, repository: null, requiresMountsFor: [] },
     smartd: { enable: true },
     tailscale: { enable: false, advertiseExitNode: false },
     traefik: { enable: false },
@@ -78,6 +79,42 @@ it.effect('NixOSConfigurationSchema merges sparse overrides over the defaults', 
     expect(config.services).toEqual({ traefik: { dynamicConfigOptions: {} } })
     expect(config.custom.msmtp).toEqual({ enable: false })
     expect(config.custom.smartd).toEqual({ enable: true })
+  }),
+)
+
+it.effect('NixOSConfigurationSchema decodes restic and rejects Nix-only restic keys', () =>
+  Effect.gen(function* () {
+    const config = yield* Schema.decodeEffect(NixOSConfigurationSchema, {
+      onExcessProperty: 'error',
+    })({
+      custom: {
+        restic: { enable: true, repository: '/data/restic', requiresMountsFor: ['/data'] },
+      },
+    })
+
+    expect(config.custom.restic).toEqual({
+      enable: true,
+      repository: '/data/restic',
+      requiresMountsFor: ['/data'],
+    })
+
+    const error = yield* Schema.decodeUnknownEffect(NixOSConfigurationSchema, {
+      onExcessProperty: 'error',
+    })({
+      custom: {
+        restic: { enable: true, repository: '/data/restic', paths: ['/var/lib'] },
+      },
+    }).pipe(Effect.flip)
+
+    expect(error.message).toContain('paths')
+
+    const emptyRepository = yield* Schema.decodeEffect(NixOSConfigurationSchema, {
+      onExcessProperty: 'error',
+    })({
+      custom: { restic: { enable: true, repository: '' } },
+    }).pipe(Effect.flip)
+
+    expect(emptyRepository.message).toContain('restic')
   }),
 )
 

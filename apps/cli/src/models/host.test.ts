@@ -80,6 +80,7 @@ it.effect('HostSchema applies platform defaults to omitted options', () =>
         msmtp: { enable: true },
         openssh: { enable: true },
         postgresql: { enable: false },
+        restic: { enable: false, repository: null, requiresMountsFor: [] },
         smartd: { enable: true },
         tailscale: { enable: false, advertiseExitNode: false },
         traefik: { enable: false },

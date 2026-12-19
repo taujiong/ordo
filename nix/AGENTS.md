@@ -34,7 +34,6 @@ working tree without Git filtering.
   generated `config/homes/<person>@<host>.json`; the home file owns native settings such as
   `home.stateVersion`, and the generated module owns the `custom.*` surface.
 - Modules under `nix/` read `config/` through `configRoot`, never a relative path; inside `config/hosts/<host>/`, relative imports such as `./hardware.nix` and the generated `./host.json` are normal.
-- A host may set `internal.*` from `default.nix` when the value depends on install-time state.
 - Never change `system.stateVersion` or `home.stateVersion` on an existing host; copy the value from a host on the same system.
 
 ## Custom options
@@ -68,27 +67,25 @@ in `nix/nixos/`, nix-darwin modules in `nix/darwin/`, and home-manager modules i
   or `config/homes/<person>@<host>.nix`. The generated host module is a general Nix module, so
   future renderer changes can add native values without changing the flake; the source YAML
   does not expose arbitrary native config beyond the Traefik dynamic configuration.
-- Modules under `nix/` may contribute native options directly; `custom.*` is the user-facing configuration surface, not the only internal interface. `nix/nixos/vaultwarden.nix` writing `services.traefik.dynamicConfigOptions` is the current example.
-- Keep install-time state out of the manifest: `internal.restic` is declared in `nix/nixos/restic.nix`, contributes from `postgresql.nix` and `vaultwarden.nix`, and a host's `default.nix` sets its repository. `internal.*` is not part of the manifest contract.
+- Modules under `nix/` may contribute native options directly; `custom.*` is the user-facing configuration surface, not the only module interface. `nix/nixos/vaultwarden.nix` writing `services.traefik.dynamicConfigOptions` is the current example.
 - Install-time exceptions: `nix/nixos/raid.nix` follows `boot.swraid.enable` because disko or `hardware.nix` owns it; it has no `custom` switch. Always-on baseline modules (sops, users, nix gc, home programs) have no switch.
 
-| Domain       | Options                                                                 | Native gate                     |
-| ------------ | ----------------------------------------------------------------------- | ------------------------------- |
-| NixOS        | `custom.openssh.enable`                                                 | `services.openssh`              |
-| NixOS        | `custom.tailscale.enable`                                               | `services.tailscale`            |
-| NixOS        | `custom.tailscale.advertiseExitNode` (required)                         | `services.tailscale`            |
-| NixOS        | `custom.traefik.enable`; native `services.traefik.dynamicConfigOptions` | `services.traefik`              |
-| NixOS        | `custom.postgresql.enable`                                              | `services.postgresql`           |
-| NixOS        | `custom.vaultwarden.enable`                                             | `services.vaultwarden`          |
-| NixOS        | `custom.smartd.enable`                                                  | `services.smartd`               |
-| NixOS        | `custom.msmtp.enable`                                                   | `programs.msmtp`                |
-| nix-darwin   | `custom.openssh.enable`                                                 | `services.openssh`              |
-| nix-darwin   | `custom.tailscale.enable`                                               | `services.tailscale`            |
-| nix-darwin   | `custom.tailscale.advertiseExitNode` (required)                         | `services.tailscale`            |
-| nix-darwin   | `custom.traefik.enable`; native `services.traefik.dynamicConfigOptions` | ordo-owned launchd daemon       |
-| home-manager | `custom.nix.injectAccessTokens` (required)                              | sops access-token configuration |
-
-`internal.restic.*` stays NixOS-only and activates `services.restic.backups.local` when `repository` is set; it is configured from `default.nix` and the service modules, never from the manifest.
+| Domain       | Options                                                                                                                         | Native gate                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| NixOS        | `custom.openssh.enable`                                                                                                         | `services.openssh`              |
+| NixOS        | `custom.tailscale.enable`                                                                                                       | `services.tailscale`            |
+| NixOS        | `custom.tailscale.advertiseExitNode` (required)                                                                                 | `services.tailscale`            |
+| NixOS        | `custom.traefik.enable`; native `services.traefik.dynamicConfigOptions`                                                         | `services.traefik`              |
+| NixOS        | `custom.postgresql.enable`                                                                                                      | `services.postgresql`           |
+| NixOS        | `custom.restic.enable`, `repository`, `requiresMountsFor`; Nix-only `custom.restic.paths`, `exclude`, `prepareCommand`, `units` | `services.restic.backups.local` |
+| NixOS        | `custom.vaultwarden.enable`                                                                                                     | `services.vaultwarden`          |
+| NixOS        | `custom.smartd.enable`                                                                                                          | `services.smartd`               |
+| NixOS        | `custom.msmtp.enable`                                                                                                           | `programs.msmtp`                |
+| nix-darwin   | `custom.openssh.enable`                                                                                                         | `services.openssh`              |
+| nix-darwin   | `custom.tailscale.enable`                                                                                                       | `services.tailscale`            |
+| nix-darwin   | `custom.tailscale.advertiseExitNode` (required)                                                                                 | `services.tailscale`            |
+| nix-darwin   | `custom.traefik.enable`; native `services.traefik.dynamicConfigOptions`                                                         | ordo-owned launchd daemon       |
+| home-manager | `custom.nix.injectAccessTokens` (required)                                                                                      | sops access-token configuration |
 
 ## Where to edit
 
@@ -98,7 +95,7 @@ in `nix/nixos/`, nix-darwin modules in `nix/darwin/`, and home-manager modules i
 | Home ordo options                                      | `config/manifest.yaml` (`hosts.<host>.user.nixHomeConfigurations.custom.*`)       |
 | Host expressions                                       | `config/hosts/<host>/default.nix`                                                 |
 | Native home expressions                                | `config/homes/<person>@<host>.nix`                                                |
-| Internal option values (install-time)                  | `config/hosts/<host>/default.nix`                                                 |
+| Nix-only `custom.*` values (install-time)              | `config/hosts/<host>/default.nix`                                                 |
 | Shared behavior                                        | `nix/common/<name>.nix`, `nix/nixos/<service>.nix`, or `nix/darwin/<service>.nix` |
 | Shared home packages or settings                       | `nix/home/<name>.nix`                                                             |
 | Install-time host files (do not change on a live host) | `config/hosts/<host>/disko.nix`, `hardware.nix`, or `facter.json`                 |

@@ -70,13 +70,15 @@
   nix-darwin, and home-manager respectively, with defaults integrated at their definitions.
   Each mirrors the Nix option tree under `custom`, plus top-level `services` on host
   schemas, and keeps a decoding default at every level. Defaults: NixOS enables `openssh`,
-  `msmtp`, and `smartd`; `postgresql`, `vaultwarden`, `tailscale`, and `traefik` default off;
+  `msmtp`, and `smartd`; `postgresql`, `restic`, `vaultwarden`, `tailscale`, and `traefik` default off;
   Darwin enables `openssh` and defaults the rest off; home defaults `nix.injectAccessTokens`
   to true. In the manifest, host options live under `nixHostConfigurations.custom.*` and
   Traefik's native configuration under
   `nixHostConfigurations.services.traefik.dynamicConfigOptions` (validated by
   `TraefikDynamicConfigSchema`, with router `entrypoints` limited to `https` and defaulted);
-  home options live under `user.nixHomeConfigurations.custom.*`. The generated host module
+  home options live under `user.nixHomeConfigurations.custom.*`. `custom.restic` exposes only `enable`, `repository`
+  (default `null`; when set, non-empty), and `requiresMountsFor` (default `[]`); the restic
+  module's `paths`, `exclude`, `prepareCommand`, and `units` remain Nix-only. The generated host module
   emits `{ custom }`, adding top-level `services` only when `custom.traefik.enable` is true.
   This blueprint is a leaf schema module: models and services may import it, but it must not
   import models or services. No test compares these schemas with `nix eval`, so update them

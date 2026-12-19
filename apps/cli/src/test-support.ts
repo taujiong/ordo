@@ -170,6 +170,7 @@ export const nixosHostConfig = () => ({
     msmtp: { enable: true },
     openssh: { enable: true },
     postgresql: { enable: false },
+    restic: { enable: false, repository: null, requiresMountsFor: [] },
     smartd: { enable: true },
     tailscale: { enable: true, advertiseExitNode: true },
     traefik: { enable: false },

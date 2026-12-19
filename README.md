@@ -59,7 +59,7 @@ generates the complete Nix and OpenTofu inputs plus `config/.sops.yaml`. Host no
 `nixHostConfigurations.services.*` (for example `services.traefik.dynamicConfigOptions`), and
 home options under `hosts.<host>.user.nixHomeConfigurations.custom.*`. Defaults:
 
-- Linux defaults: `openssh`, `msmtp`, and `smartd` on; `postgresql`, `vaultwarden`,
+- Linux defaults: `openssh`, `msmtp`, and `smartd` on; `postgresql`, `restic`, `vaultwarden`,
   `tailscale`, and `traefik` off.
 - Darwin defaults: `openssh` on; `tailscale` and `traefik` off.
 - Home defaults: `nix.injectAccessTokens` on.

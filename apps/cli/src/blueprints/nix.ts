@@ -77,6 +77,15 @@ export const NixOSConfigurationSchema = Schema.Struct({
     postgresql: Schema.Struct({ enable: boolDefault(false) }).pipe(
       Schema.withDecodingDefault(Effect.succeed({})),
     ),
+    restic: Schema.Struct({
+      enable: boolDefault(false),
+      repository: Schema.NullOr(Schema.NonEmptyString).pipe(
+        Schema.withDecodingDefault(Effect.succeed(null)),
+      ),
+      requiresMountsFor: Schema.Array(Schema.String).pipe(
+        Schema.withDecodingDefault(Effect.succeed([])),
+      ),
+    }).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
     smartd: Schema.Struct({ enable: boolDefault(true) }).pipe(
       Schema.withDecodingDefault(Effect.succeed({})),
     ),

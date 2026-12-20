@@ -1,13 +1,13 @@
 { pkgs, config, ... }:
 let
-  # Keep the user-level npm prefix at ~/.local; nixpkgs npm otherwise defaults
-  # to the read-only store, where `npm install -g` fails.
-  prefix = "${config.home.homeDirectory}/.local";
+  # Volta stores shims and downloaded toolchains under VOLTA_HOME; keep it in
+  # the home directory because the Nix store is read-only.
+  voltaHome = "${config.home.homeDirectory}/.volta";
 in
 {
   home = {
-    packages = [ pkgs.nodejs_latest ];
-    sessionVariables.NPM_CONFIG_PREFIX = prefix;
-    sessionPath = [ "${prefix}/bin" ];
+    packages = [ pkgs.volta ];
+    sessionVariables.VOLTA_HOME = voltaHome;
+    sessionPath = [ "${voltaHome}/bin" ];
   };
 }

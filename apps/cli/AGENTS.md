@@ -11,24 +11,23 @@
 - **Forwarding is a boundary.** Give child-process arguments the trailing variadic. The first `--` ends CLI parsing; everything after it is passed through unchanged. When the child uses `--` itself, that separator belongs to the child: preserve it and document what it separates.
 - **Help and consistency are the contract.** Usage, descriptions, defaults, and examples must agree; examples must be runnable as written. Use the same name and value type for the same concept across commands, and use typed choices for finite sets. Examples use neutral placeholder names such as `example-host`; they are illustrative until a workspace registers that host.
 - `host deploy <host> [<args>...]` resolves `<host>` through `HostService`, generates
-  `config/nix.json`, `config/hosts/<host>/host.json`, `config/homes/<person>@<host>.json`,
-  and `config/.sops.yaml` from `config/manifest.yaml`, asks `NixService` for the host and user
-  sops keys with one `nix eval`, ensures those secrets, then prepares a temporary flake tree
-  (deployment flake plus `config/`) and runs deploy-rs there with no `--override-input`.
-  Generation happens before discovery so the flake reads the current manifest and sops reads
-  the current creation rules. The secret check decrypts the host and user files locally, so
-  the operator's sops identity must decrypt them. Manifest-internal references are validated
-  when the manifest is decoded; host files are still not validated before deploying.
-- `tofu <stage> [<args>...]` generates `config/tofu.json` and then `config/.sops.yaml` before
-  commands that read the configuration, then ensures and injects the stage credentials for
-  commands that read them. `fmt`, `version`, a leading flag, and an empty argument list skip
-  generation. Other config-reading commands generate both from `config/manifest.yaml`; without
-  that file they fail with `TofuManifestError`, except `init -backend=false`, which skips
-  generation so a guest `workspace bootstrap` works without a private config. `validate`, `fmt`,
-  `version`, `init -backend=false`, a leading flag, and an empty argument list read no
-  credentials and encrypt or decrypt no secret values; `validate` still regenerates both inputs
-  when the manifest exists, and `workspace bootstrap --role guest` uses `init -backend=false`
-  for that reason.
+  `config/nix.json`, `config/hosts/<host>/host.json`, and `config/homes/<person>@<host>.json`
+  from `config/manifest.yaml`, asks `NixService` for the host and user secret bindings with one
+  `nix eval`, ensures those secrets, then prepares a temporary flake tree (deployment flake
+  plus `config/`) and runs deploy-rs there with no `--override-input`. Generation happens
+  before discovery so the flake reads the current manifest. The secret check reads the host
+  and user secret files locally, so the operator's age identity must decrypt them.
+  Manifest-internal references are validated when the manifest is decoded; host files are
+  still not validated before deploying.
+- `tofu <stage> [<args>...]` generates `config/tofu.json` before commands that read the
+  configuration, then ensures and injects the stage credentials for commands that read them.
+  `fmt`, `version`, a leading flag, and an empty argument list skip generation. Other
+  config-reading commands generate the file from `config/manifest.yaml`; without that file they
+  fail with `TofuManifestError`, except `init -backend=false`, which skips generation so a guest
+  `workspace bootstrap` works without a private config. `validate`, `fmt`, `version`,
+  `init -backend=false`, a leading flag, and an empty argument list read no credentials and
+  encrypt or decrypt no secret values; `validate` still regenerates the input when the manifest
+  exists, and `workspace bootstrap --role guest` uses `init -backend=false` for that reason.
 
 ## Services and errors
 
@@ -52,7 +51,8 @@
   `resolveHost(name)`, and `resolveUser(name)`. User records require an `ageRecipient`, and
   `home.admins` is a non-empty list of existing users; reference validation also rejects
   unknown `home.admins` entries. `Host` exposes `name`, `system`, `user`, a complete resolved
-  `User` (`person`, `name`, `email`, `sshPublicKey`, and deduplicated `authorizedSshKeys`),
+  `User` (`person`, `name`, `email`, `sshPublicKey`, `ageRecipient`, and deduplicated
+  `authorizedSshKeys`),
   `nixHostConfigurations`, and `nixHomeConfigurations`. Model lookups return `Option` and are
   confined to services and tests. Add getters only when a consumer needs more.
 - `HostService` exposes only `resolve(hostName)`: it returns a complete `Host`, or fails with
@@ -84,27 +84,43 @@
   import models or services. No test compares these schemas with `nix eval`, so update them
   by hand when an option changes.
 - Base schemas live in `src/utils/common-schemas.ts`: `EmailSchema`, `UserNameSchema`, `HostNameSchema`, `DomainSchema`, `PortSchema`, `Ed25519SshPublicKeySchema`, `AgeRecipientSchema`, and `TimeZoneSchema`. `AgeRecipientSchema` validates a single age X25519 recipient: `age1` followed by 58 bech32 characters with a valid bech32 checksum. `UserNameSchema` validates the manifest user identifiers, the host login-account override, and the SMTP user name. Composite schemas stay beside their models. Models may import the leaf blueprint schemas; services may depend on other services, and commands assemble services.
-- `SecretService` resolves a `SecretLocator` (defined in `src/blueprints/secret.ts`: a host name,
+- `PromptService` in `src/services/prompt.ts` pairs the service contract with the default
+  `PromptLive` implementation over `effect/cli/Prompt` and `Stdio`. It exposes
+  `isInteractive` and `text({ message, validate?, redact?, confirm? })`; `redact` hides input
+  with a password prompt, `confirm` asks twice and fails with `PromptError` when the entries
+  differ, and `PromptError` carries the underlying prompt failure as `cause`, reporting
+  `Terminal.QuitError` as a cancellation.
+- `SecretStore` in `src/services/secret-store.ts` pairs a storage-agnostic contract
+  (`location`, `exists`, `read`, `write`) with the default sops-backed `SecretStoreLive`.
+  `SecretStoreLive` maps a `SecretLocator` (defined in `src/blueprints/secret.ts`: a host name,
   user name, or `TofuStage`) to exactly one file under `config/secrets`: `hosts/<name>.yaml`,
-  `users/<name>.yaml`, or `tofu/<stage>.yaml`. The service owns that mapping; the blueprint
-  stays storage-agnostic. `decrypt` takes a locator; `ensure` takes locator-and-key
-  requirements; `generateConfig` writes `config/.sops.yaml` and returns its path. It decrypts
-  with the fixed `config/.sops.yaml`, requires a flat string map, and runs sops with
-  `throwOnExitNonZero`. Writes decrypt an existing file once, merge the new values, and write
-  one `sops encrypt` atomically through a same-directory temporary file. Values travel on
-  stdin, never in argv. `generateConfig` resolves the manifest through `ManifestService` and
-  renders `config/.sops.yaml` from `Manifest.source` with a private pure renderer: age anchors
-  for all users sorted by name, then creation rules for hosts sorted by name (using
-  `hosts.<host>.user.person`), one wildcard tofu rule over the deduplicated, sorted
-  `home.admins`, and every user sorted by name, using YAML anchors and aliases. It writes with
-  normal permissions; `decrypt` and `ensure` never generate the configuration implicitly.
-  Generation writes only `.sops.yaml` and does not re-encrypt existing secret files; apply
-  changed recipients to those files with `sops --config config/.sops.yaml updatekeys <file>`.
-  Error messages never include
-  decrypted or generated output. Dependency failures become `SecretAccessError`, which carries
-  the secret file and the failure as `cause`, or `SecretConfigError`, which carries only the
-  failure as `cause`; the public `SecretError` union is `SecretParseError | MissingSecretsError
-  | SecretAccessError | SecretConfigError`.
+  `users/<name>.yaml`, or `tofu/<stage>.yaml`, with name-schema validation for host and user
+  names and `TOFU_STAGES` validation for stages. It reads with
+  `sops --config /dev/null decrypt --output-type json <file>` and requires a flat string map;
+  writes decrypt an existing file once, merge new values, sort keys, and pass all values on
+  stdin to `sops --config /dev/null encrypt --input-type json --output-type yaml --age
+  <recipients> --filename-override <file>`, then write the target in place with mode `0600`
+  and `chmod 0600`. The in-place write is not atomic: sops failures happen before the target
+  is touched, but an interrupted filesystem write can truncate it. There is no temporary file,
+  rename, `.sops.yaml`, or `generateConfig`; the
+  manifest supplies age recipients on write (host: `resolveHost(name).user.ageRecipient`,
+  user: `resolveUser(name).ageRecipient`, tofu: deduplicated sorted `home.admins` recipients).
+  Existing `config/.sops.yaml` files can be deleted manually; to re-key an existing file,
+  decrypt it and re-encrypt it with `--config /dev/null` and the current `--age` recipients.
+  Error messages never include decrypted or generated output. `SecretAccessError` carries
+  `location` and `cause`, and `SecretParseError` carries `location` and `reason`; both live in
+  `src/services/secret-store.ts`.
+- `SecretService` in `src/services/secret.ts` pairs its sops-free contract with the default
+  `SecretLive` orchestration over `SecretStore` and `PromptService`. `read(locator)` delegates
+  to the store; `ensure(bindings)` takes `SecretBinding` lists, detects missing or empty
+  values, requires a `SecretDefinition` for every missing canonical secret key, fails with
+  `MissingSecretsError` only when a value is missing in a non-interactive session, treats an
+  unregistered key or failed post-write verification as a defect, generates all values before
+  writing any locator, writes each affected locator once through `SecretStore.write`, and
+  verifies only the locators it wrote. `host deploy` passes host and user discoveries and
+  `TofuService` passes each stage's `requiredSecrets` bindings directly. Generator execution
+  captures `PromptService | CommandRunner`. The public `SecretError` union is
+  `SecretParseError | MissingSecretsError | SecretAccessError`.
 - `NixService` generates the Nix inputs, prepares a temporary deployment tree, and discovers
   sops keys. `generateManifest` renders from the decoded `Manifest` and writes
   `config/nix.json`, `config/hosts/<host>/host.json`, and
@@ -116,27 +132,25 @@
   a flake root, and copies the fixed workspace `config/` to `./config`; it fails with
   `NixPrepareError`. `getSopsSecrets` runs one `nix eval` against
   `path:<root>/nix` with the `configRoot` override and returns sorted, deduplicated host and
-  user `SecretRequirement` lists; it wraps workspace and command failures as
-  `SopsDiscoveryError`, while malformed output or a path outside `secrets/hosts|users` is a
-  defect. `src/utils/shell.ts` exposes `isInteractiveShell` from `Stdio`.
-- `SecretService.ensure` detects missing or empty values, requires a `SecretDefinition` for every missing key, fails with `MissingSecretsError` only when a value is missing in a non-interactive session, treats an unregistered key or a failed post-write verification as a defect, generates all values before writing any file, then verifies only the files it wrote. `host deploy` passes host and user discoveries to it; `TofuService` maps each stage's `requiredSecrets` to locator-and-key requirements.
-- `src/blueprints/secret.ts` maps every supported secret key to a description, a `redact` flag, and an optional generator; a definition without one uses the default prompt. Keep blueprints storage-agnostic: they must not know about sops paths or files. A new key needs a definition there; a new tofu credential also needs an entry in `tofuStageDefinitions` in `src/blueprints/tofu.ts`, which defines the stage contract. Keep blueprints generic: no real hosts, users, domains, or provider account values. `restic_password` and `vaultwarden_admin_token` prompt for a user-chosen password instead of generating a random one; `vaultwarden_admin_token` requires at least 8 characters and is hashed with the official Argon2id preset through `nix shell nixpkgs#libargon2 -c argon2`.
+  user `SecretBinding<string>` lists (Nix sops keys are the canonical secret ids and the
+  consumer keys); it wraps workspace and command failures as `SopsDiscoveryError`, while
+  malformed output or a path outside `secrets/hosts|users` is a defect.
+- `src/blueprints/secret.ts` defines unique snake_case canonical `SecretId`s mapped to a description, a `redact` flag, and an optional generator typed with only its own error and service requirements; a definition without one uses the default prompt. `SecretBinding<Secret extends string = SecretId>` merges each locator, canonical secret id, and final consumer key; tofu bindings use the default `SecretId` type while Nix discovery returns `SecretBinding<string>`. Keep blueprints storage-agnostic: they must not know about sops paths or files. A new key needs a definition there; a new tofu credential also needs a binding in `tofuStageDefinitions` in `src/blueprints/tofu.ts`, whose stages are derived from explicit `TOFU_STAGES`. Keep blueprints generic: no real hosts, users, domains, or provider account values. `restic_password` and `vaultwarden_admin_token` prompt for a user-chosen password with `confirm: true` instead of generating a random one. The vaultwarden generator and shared prompt/validation helpers live in `src/blueprints/secret.ts`; the Vaultwarden password requires at least 8 characters and is hashed with the official Argon2id preset through `nix shell nixpkgs#libargon2 -c argon2`.
 - `TofuService` generates `config/tofu.json` and ensures and injects
   `config/secrets/tofu/<stage>.yaml` into the matching credential-reading invocation,
   including `plan` and `workspace bootstrap --role author`. `generateManifest` renders the
   file from `Manifest.source` with a renderer private to the service and writes it in place;
-  it fails with `TofuManifestError`. `invokeTofu` calls `SecretService.generateConfig`
-  immediately after `generateManifest` in the same branch, so config-reading commands
-  including `validate` write `config/tofu.json` and `config/.sops.yaml` before running; `fmt`,
-  `version`, leading flags, empty arguments, and manifest-less guest `init -backend=false`
-  skip both. When the manifest is absent, config-reading commands fail with
-  `TofuManifestError`, except for `init -backend=false`, which is the guest-bootstrap path.
-  `init -backend=false` reads no credentials, so `workspace bootstrap --role guest` skips
-  secret handling, and the role is not access control. Dependency failures become
+  it fails with `TofuManifestError`. `invokeTofu` calls `generateManifest` in the same branch,
+  so config-reading commands including `validate` write `config/tofu.json` before running;
+  `fmt`, `version`, leading flags, empty arguments, and manifest-less guest `init
+  -backend=false` skip generation. When the manifest is absent, config-reading commands fail
+  with `TofuManifestError`, except for `init -backend=false`, which is the guest-bootstrap
+  path. `init -backend=false` reads no credentials, so `workspace bootstrap --role guest`
+  skips secret handling, and the role is not access control. Dependency failures become
   `TofuInvocationError`, which carries the stage and the failure as `cause`; the public
   `TofuError` union names no dependency error.
-- The renderers are pure; services serialize JSON outputs with `Formatter.formatJson` (the
-  sops renderer emits YAML directly) and own file writes.
+- The renderers are pure; services serialize JSON outputs with `Formatter.formatJson` and
+  own file writes.
 - Map every expected failure to a `CliError`; reserve defects for internal inconsistencies, such as an unregistered sops key definition or a failed post-write secret verification. Commands that emit machine-readable output may write their payload first and then fail with `CliError.UserError`. The CLI exits with code 1 for every user error, so inspect the message and verify on the target.
 
 ## Tests

@@ -3,6 +3,7 @@ import * as CliError from 'effect/cli/CliError'
 import * as Command from 'effect/cli/Command'
 import * as Effect from 'effect/Effect'
 
+import type { SecretBinding } from '#/blueprints/secret.ts'
 import { deployCommand } from '#/commands/host/deploy.ts'
 import { CommandExitNonZero, CommandRunner } from '#/services/command-runner.ts'
 import type { CommandRunnerApi } from '#/services/command-runner.ts'
@@ -14,8 +15,8 @@ import {
   SopsDiscoveryError,
 } from '#/services/nix.ts'
 import type { NixApi } from '#/services/nix.ts'
-import { SecretAccessError, SecretConfigError, SecretService } from '#/services/secret.ts'
-import type { SecretApi, SecretRequirement } from '#/services/secret.ts'
+import { SecretAccessError, SecretService } from '#/services/secret.ts'
+import type { SecretApi } from '#/services/secret.ts'
 import {
   CliTestLayer,
   expectUserError,
@@ -64,14 +65,16 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
   it.effect('discovers secrets, ensures them, prepares the tree, then deploys', () => {
     const events: string[] = []
     const discoveryCalls: Array<{ readonly host: string }> = []
-    const ensureCalls: Array<ReadonlyArray<SecretRequirement>> = []
+    const ensureCalls: Array<ReadonlyArray<SecretBinding<string>>> = []
     const deployCalls: RunnerCall[] = []
-    const hostRequirement: SecretRequirement = {
-      locator: { kind: 'host', name: 'intel-nixos' },
+    const hostRequirement: SecretBinding<string> = {
+      locator: { kind: 'host', key: 'intel-nixos' },
+      secret: 'smtp_password',
       key: 'smtp_password',
     }
-    const userRequirement: SecretRequirement = {
-      locator: { kind: 'user', name: 'alice' },
+    const userRequirement: SecretBinding<string> = {
+      locator: { kind: 'user', key: 'alice' },
+      secret: 'github_authentication_only_token',
       key: 'github_authentication_only_token',
     }
     const nix = makeNix(
@@ -91,16 +94,12 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
       }),
     )
     const secret = makeSecret(
-      () => Effect.die('the secret service must not decrypt'),
+      () => Effect.die('the secret service must not read'),
       (requirements) =>
         Effect.sync(() => {
           events.push('ensure')
           ensureCalls.push(requirements)
         }),
-      Effect.sync(() => {
-        events.push('generateConfig')
-        return '/repo/config/.sops.yaml'
-      }),
     )
     const runner = makeRunner((command, args, options) =>
       Effect.sync(() => {
@@ -120,7 +119,6 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
 
         expect(events).toEqual([
           'generateManifest',
-          'generateConfig',
           'getSopsSecrets',
           'ensure',
           'prepare',
@@ -251,52 +249,10 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
     )
   })
 
-  it.effect('does not discover when generating the sops configuration fails', () => {
-    const calls: RunnerCall[] = []
-    const events: string[] = []
-    const nix = makeNix(
-      Effect.die('prepare must not run'),
-      () => {
-        events.push('getSopsSecrets')
-        return Effect.die('discovery must not run')
-      },
-      Effect.sync(() => {
-        events.push('generateManifest')
-        return '/repo/config/nix.json'
-      }),
-    )
-    const secret = makeSecret(
-      () => Effect.die('the secret service must not decrypt'),
-      () => {
-        events.push('ensure')
-        return Effect.die('ensure must not run')
-      },
-      Effect.fail(SecretConfigError.make({ cause: new Error('bad manifest') })),
-    )
-
-    return withCliServices(
-      recordExecute(calls),
-      makeManifest(),
-      nix,
-      secret,
-    )(
-      Effect.gen(function* () {
-        const error = yield* runDeploy(['intel-nixos']).pipe(Effect.flip)
-
-        expectUserError(error)
-        expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
-          'The sops configuration could not be generated',
-        )
-        expect(events).toEqual(['generateManifest'])
-        expect(calls).toHaveLength(0)
-      }),
-    )
-  })
-
   it.effect('does not deploy when ensuring secrets fails', () => {
     const calls: RunnerCall[] = []
     const failure = SecretAccessError.make({
-      file: 'hosts/intel-nixos.yaml',
+      location: 'hosts/intel-nixos.yaml',
       cause: CommandExitNonZero.make({ command: 'sops', exitCode: 1 }),
     })
     const secret = makeSecret(
@@ -315,7 +271,7 @@ it.layer(CliTestLayer, { buildPerTest: true })('host deploy command', (it) => {
 
         expectUserError(error)
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
-          'Failed to access the sops secrets in hosts/intel-nixos.yaml',
+          'Failed to access the secrets at hosts/intel-nixos.yaml',
         )
         expect(CliError.getUserMessage(error as CliError.CliError)).toContain(
           'Command (sops) exited with code 1',

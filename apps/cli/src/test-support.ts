@@ -115,10 +115,9 @@ export const makeHostLayer = (manifest: ManifestApi = makeManifest()) =>
 // Test helpers are called positionally; a pipeable form adds no value.
 // oxlint-disable-next-line effecttsgo/missing-pipeable-signature
 export const makeSecret = (
-  decrypt: SecretApi['decrypt'],
+  read: SecretApi['read'],
   ensure: SecretApi['ensure'] = () => Effect.void,
-  generateConfig: SecretApi['generateConfig'] = Effect.succeed('/repo/config/.sops.yaml'),
-) => SecretService.of({ decrypt, ensure, generateConfig })
+) => SecretService.of({ read, ensure })
 
 const enterInput: Terminal.UserInput = {
   input: Option.none(),

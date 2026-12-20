@@ -649,11 +649,13 @@ it.effect('parses, deduplicates, and sorts each group', () => {
     const secrets = yield* discover(host, calls, stdout)
 
     expect(secrets.host).toEqual([
-      { locator: { kind: 'host', name: 'intel-nixos' }, key: 'a' },
-      { locator: { kind: 'host', name: 'intel-nixos' }, key: 'b' },
-      { locator: { kind: 'user', name: 'alice' }, key: 'user-key' },
+      { locator: { kind: 'host', key: 'intel-nixos' }, secret: 'a', key: 'a' },
+      { locator: { kind: 'host', key: 'intel-nixos' }, secret: 'b', key: 'b' },
+      { locator: { kind: 'user', key: 'alice' }, secret: 'user-key', key: 'user-key' },
     ])
-    expect(secrets.user).toEqual([{ locator: { kind: 'user', name: 'alice' }, key: 'z' }])
+    expect(secrets.user).toEqual([
+      { locator: { kind: 'user', key: 'alice' }, secret: 'z', key: 'z' },
+    ])
   })
 })
 

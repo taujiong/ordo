@@ -151,21 +151,18 @@ export const TofuLive = Layer.effect(
 
           if (manifestExists || !initializesWithoutBackend) {
             yield* generateManifest
-            yield* secretService.generateConfig
           }
         }
 
         const useSecrets = needsCredentials(args)
-        const locator = { kind: 'tofu', stage } as const
+        const locator = { kind: 'tofu', key: stage } as const
 
         if (useSecrets) {
-          yield* secretService.ensure(
-            Array.map(tofuStageDefinitions[stage].requiredSecrets, (key) => ({ locator, key })),
-          )
+          yield* secretService.ensure(tofuStageDefinitions[stage].requiredSecrets)
         }
 
         const root = yield* workspaceService.root
-        const secrets = useSecrets ? yield* secretService.decrypt(locator) : undefined
+        const secrets = useSecrets ? yield* secretService.read(locator) : undefined
 
         yield* commandRunner.execute('tofu', args, {
           cwd: path.join(root, `tofu/${stage}`),

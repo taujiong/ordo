@@ -12,12 +12,12 @@ import * as Schema from 'effect/Schema'
 import type * as Scope from 'effect/Scope'
 
 import { resolveNixSystemConfigurationAttr } from '#/blueprints/nix.ts'
-import type { SecretLocator } from '#/blueprints/secret.ts'
+import { secretLocatorKey } from '#/blueprints/secret.ts'
+import type { SecretBinding, SecretLocator } from '#/blueprints/secret.ts'
 import type { Host } from '#/models/host.ts'
 import type { Manifest } from '#/models/manifest.ts'
 import { CommandRunner } from '#/services/command-runner.ts'
 import { ManifestService } from '#/services/manifest.ts'
-import type { SecretRequirement } from '#/services/secret.ts'
 import { WorkspaceService } from '#/services/workspace.ts'
 
 /** The nix.json input could not be generated. */
@@ -56,8 +56,8 @@ export class SopsDiscoveryError extends Schema.TaggedError<SopsDiscoveryError, {
 
 /** The sops keys a host and its resolved home-manager user require. */
 export interface SopsSecretRequirements {
-  readonly host: ReadonlyArray<SecretRequirement>
-  readonly user: ReadonlyArray<SecretRequirement>
+  readonly host: ReadonlyArray<SecretBinding<string>>
+  readonly user: ReadonlyArray<SecretBinding<string>>
 }
 
 export interface NixApi {
@@ -92,40 +92,42 @@ type NixSecretLocator = Exclude<SecretLocator, { kind: 'tofu' }>
 const parseLocator = (file: string): NixSecretLocator => {
   const match = /\/secrets\/(hosts|users)\/([^/]+)\.yaml$/.exec(file)
   const kind = match?.[1]
-  const name = match?.[2]
+  const key = match?.[2]
 
-  if (kind === 'hosts' && name !== undefined) {
-    return { kind: 'host', name }
+  if (kind === 'hosts' && key !== undefined) {
+    return { kind: 'host', key }
   }
 
-  if (kind === 'users' && name !== undefined) {
-    return { kind: 'user', name }
+  if (kind === 'users' && key !== undefined) {
+    return { kind: 'user', key }
   }
 
   // Nix discovery only reads host and user sops files.
   throw new Error(`Cannot parse a secret locator from '${file}'`)
 }
 
-const locatorKey = (locator: NixSecretLocator): string => `${locator.kind}\u0000${locator.name}`
-
 /** One evaluation returns both maps, so host and user discovery cannot diverge. */
 const sopsSecretsExpression = (accountName: string): string =>
   `c: let f = s: map (name: let v = s.\${name}; in { key = if v.key == null then name else v.key; file = toString v.sopsFile; }) (builtins.attrNames s); in { host = f c.sops.secrets; user = f c.home-manager.users."${accountName}".sops.secrets; }`
 
-const toRequirements = (secrets: ReadonlyArray<NixSecret>): ReadonlyArray<SecretRequirement> => {
+const toRequirements = (
+  secrets: ReadonlyArray<NixSecret>,
+): ReadonlyArray<SecretBinding<string>> => {
   const requirements = Array.map(secrets, (secret) => ({
     locator: parseLocator(secret.file),
+    secret: secret.key,
     key: secret.key,
   }))
   const unique = Array.dedupeWith(
     requirements,
     (left, right) =>
-      locatorKey(left.locator) === locatorKey(right.locator) && left.key === right.key,
+      secretLocatorKey(left.locator) === secretLocatorKey(right.locator) &&
+      left.key === right.key,
   )
 
   return Array.sortWith(
     unique,
-    (requirement) => `${locatorKey(requirement.locator)}\u0000${requirement.key}`,
+    (requirement) => `${secretLocatorKey(requirement.locator)}\u0000${requirement.key}`,
     Order.String,
   )
 }

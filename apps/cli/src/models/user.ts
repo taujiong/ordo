@@ -26,6 +26,7 @@ export class User {
   private readonly nameValue: string
   private readonly emailValue: string
   private readonly sshPublicKeyValue: string
+  private readonly ageRecipientValue: string
   private readonly authorizedSshKeysValue: ReadonlyArray<string>
 
   private constructor(
@@ -33,12 +34,14 @@ export class User {
     name: string,
     email: string,
     sshPublicKey: string,
+    ageRecipient: string,
     authorizedSshKeys: ReadonlyArray<string>,
   ) {
     this.personValue = person
     this.nameValue = name
     this.emailValue = email
     this.sshPublicKeyValue = sshPublicKey
+    this.ageRecipientValue = ageRecipient
     this.authorizedSshKeysValue = authorizedSshKeys
   }
 
@@ -53,9 +56,14 @@ export class User {
       (name) => Option.getOrThrow(Record.get(users, name)).sshPublicKey,
     )
 
-    return new User(person, person, data.email, data.sshPublicKey, [
-      ...new Set([data.sshPublicKey, ...authorizedSshKeys]),
-    ])
+    return new User(
+      person,
+      person,
+      data.email,
+      data.sshPublicKey,
+      data.ageRecipient,
+      [...new Set([data.sshPublicKey, ...authorizedSshKeys])],
+    )
   }
 
   /** Apply a host's account and contact overrides to this user. */
@@ -68,6 +76,7 @@ export class User {
       overrides.name ?? this.nameValue,
       overrides.email ?? this.emailValue,
       this.sshPublicKeyValue,
+      this.ageRecipientValue,
       this.authorizedSshKeysValue,
     )
   }
@@ -86,6 +95,10 @@ export class User {
 
   get sshPublicKey(): string {
     return this.sshPublicKeyValue
+  }
+
+  get ageRecipient(): string {
+    return this.ageRecipientValue
   }
 
   get authorizedSshKeys(): ReadonlyArray<string> {

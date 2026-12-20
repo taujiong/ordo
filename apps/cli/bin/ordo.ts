@@ -10,20 +10,23 @@ import { CommandRunnerLive } from '#/services/command-runner.ts'
 import { HostLive } from '#/services/host.ts'
 import { ManifestLive } from '#/services/manifest.ts'
 import { NixLive } from '#/services/nix.ts'
+import { PromptLive } from '#/services/prompt.ts'
 import { SecretLive } from '#/services/secret.ts'
+import { SecretStoreLive } from '#/services/secret-store.ts'
 import { TofuLive } from '#/services/tofu.ts'
 import { WorkspaceLive } from '#/services/workspace.ts'
 
 import pkg from '../package.json' with { type: 'json' }
 
-const WorkspaceLayer = Layer.provideMerge(
-  WorkspaceLive,
-  Layer.provideMerge(CommandRunnerLive, NodeServices.layer),
-)
-
+const BaseLayer = Layer.provideMerge(CommandRunnerLive, NodeServices.layer)
+const WorkspaceLayer = Layer.provideMerge(WorkspaceLive, BaseLayer)
 const ManifestLayer = Layer.provideMerge(ManifestLive, WorkspaceLayer)
-
-const SecretLayer = Layer.provideMerge(SecretLive, ManifestLayer)
+const PromptLayer = Layer.provideMerge(PromptLive, BaseLayer)
+const SecretStoreLayer = Layer.provideMerge(SecretStoreLive, ManifestLayer)
+const SecretLayer = Layer.provideMerge(
+  SecretLive,
+  Layer.mergeAll(SecretStoreLayer, PromptLayer),
+)
 
 const NixLayer = Layer.provideMerge(NixLive, SecretLayer)
 

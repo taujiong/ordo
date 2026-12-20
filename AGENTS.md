@@ -34,8 +34,9 @@ service options. Its source schema and decoded model live in `apps/cli/src/model
 platform schemas and their defaults live in `apps/cli/src/blueprints/nix.ts`
 (`NixOSConfigurationSchema`, `NixDarwinConfigurationSchema`, and
 `HomeManagerConfigurationSchema`). The CLI reads the
-manifest to resolve `ordo host deploy` host names, to render the generated JSON inputs and
-`config/.sops.yaml`, and, for deploy, to discover the sops secrets. It validates
+manifest to resolve `ordo host deploy` host names, to render the generated JSON inputs, to
+discover the sops secrets for deploy, and to derive age recipients whenever it writes host,
+user, or tofu secret files. It validates
 manifest-internal references at parse time: every `hosts.<host>.user.person`, every
 `users.<user>.authorizedUsers` entry, and every `home.admins` entry must name an existing record.
 It does not validate host files.
@@ -56,17 +57,15 @@ It does not validate host files.
   receives explicit values. Keep the CLI schema in sync with `nix/` by hand when an option
   changes.
 - `config/nix.json`, `config/hosts/<host>/host.json`, `config/homes/<person>@<host>.json`,
-  `config/tofu.json`, and `config/.sops.yaml` are generated inputs written with normal
-  permissions, not source; do not edit them by hand. `ordo host deploy` writes the Nix inputs
-  and `config/.sops.yaml` before sops discovery; `ordo tofu` writes `config/tofu.json` and
-  `config/.sops.yaml` before commands that read configuration. `nix.json` holds `home.timeZone`,
-  `static`, and the per-host `name`/`system`/`fqdn`/`mailFrom`/resolved `user`; the host and
-  home modules hold the expanded `custom.*` surface and the native Traefik dynamic config.
-  `tofu.json` holds `network.domain`, the host keys, and the precomputed
-  `tailscale.exitNodes`. `.sops.yaml` holds an age anchor for every user and creation rules for
-  hosts, tofu files, and users.
-- `config/secrets/{hosts,users,tofu}/<name>.yaml`: SOPS-encrypted values; `hosts/` uses the host name, `users/` the person, and `tofu/` the stage. `config/.sops.yaml` is generated from the manifest: every user contributes an age anchor from `ageRecipient`, host rules use `hosts.<host>.user.person`, user rules use that user, and the tofu wildcard rule uses `home.admins`. Read a file with `sops --config config/.sops.yaml decrypt --output-type json config/secrets/<id>.yaml`.
-- `ordo host deploy` evaluates the Nix sops declarations to discover the host and user keys it needs; credential-reading `ordo tofu <stage>` commands use the static `tofuStageDefinitions` map in `apps/cli/src/blueprints/tofu.ts`. Both generate and write missing or empty values interactively from the definitions in `apps/cli/src/blueprints/secret.ts`. Non-interactive runs fail with the missing file:key list. A new host or user Nix sops key, or a new tofu credential, needs a definition there; a tofu credential also needs its key in `tofuStageDefinitions`. `SecretService.generateConfig` writes only `config/.sops.yaml`; it does not re-encrypt existing secret files, so run `sops --config config/.sops.yaml updatekeys <file>` on them after changing recipients.
+  and `config/tofu.json` are generated inputs written with normal permissions, not source; do
+  not edit them by hand. `ordo host deploy` writes the Nix inputs before sops discovery;
+  `ordo tofu` writes `config/tofu.json` before commands that read configuration. `nix.json`
+  holds `home.timeZone`, `static`, and the per-host
+  `name`/`system`/`fqdn`/`mailFrom`/resolved `user`; the host and home modules hold the
+  expanded `custom.*` surface and the native Traefik dynamic config. `tofu.json` holds
+  `network.domain`, the host keys, and the precomputed `tailscale.exitNodes`.
+- `config/secrets/{hosts,users,tofu}/<name>.yaml`: SOPS-encrypted values; `hosts/` uses the host name, `users/` the person, and `tofu/` the stage. There is no generated `.sops.yaml`: writes pass the manifest-derived age recipients directly with `--age` (host: the resolved user's `ageRecipient`, user: that user's `ageRecipient`, tofu: `home.admins` age recipients), and reads need no config (`sops --config /dev/null decrypt --output-type json <file>`). Existing `config/.sops.yaml` files can be deleted manually. To re-key an existing file after recipient changes, decrypt it and re-encrypt with the new `--age` recipients into the same path (the CLI applies new recipients on its next write).
+- `ordo host deploy` evaluates the Nix sops declarations to discover the host and user bindings it needs; credential-reading `ordo tofu <stage>` commands use `tofuStageDefinitions` in `apps/cli/src/blueprints/tofu.ts`. Both generate and write missing or empty values interactively from the canonical snake_case `secretDefinitions` in `apps/cli/src/blueprints/secret.ts`; `SecretBinding` joins the locator, canonical secret id, and final consumer key. Non-interactive runs fail with the missing location:key list. A new host or user Nix sops key, or a new tofu credential, needs a canonical definition there; a tofu credential also needs a binding with its final key name in `tofuStageDefinitions`. `SecretStore` (default sops implementation) merges and writes each file in place with age recipients from the manifest; it no longer generates or reads `config/.sops.yaml`. The vaultwarden generator lives in `apps/cli/src/blueprints/secret.ts`.
 - `manifest.hosts.<host>.user` selects a `manifest.users` entry with `person`; `name` and
   `email` override the login account and contact address and default to `person` and the
   person's email. Each user record requires `email`, `sshPublicKey`, its age X25519
@@ -89,7 +88,7 @@ contract described here.
 ## Rules
 
 - Leave Git history, refs, remotes, pull requests, and working-tree changes to the user; act only when the user explicitly asks for that exact action in the current request. An approved plan or a request to start work is not commit approval: stage or mark intent-to-add only what evaluation or hook validation needs, then report the diff.
-- Read secrets with `sops --config config/.sops.yaml decrypt --output-type json <file>` only when the user asks; never copy its output into files, commits, logs, or messages.
+- Read secrets with `sops --config /dev/null decrypt --output-type json <file>` only when the user asks; never copy its output into files, commits, logs, or messages.
 - Add a dependency, tool, directory, or abstraction only after a concrete need appears and the user approves.
 - Dependency and toolchain versions are human-decided; change them only when asked.
 - Write docs and comments in English: precise, formal, imperative, concise. Comments explain the non-obvious why and stay within 100 characters per line.
@@ -101,5 +100,5 @@ see only staged paths, and it does not evaluate Nix. For a `nix/`, `config/`, or
 input change, run `nix flake check --all-systems --no-build` for the root dev shell and
 evaluate the host drvPaths described in `nix/AGENTS.md`, using `--override-input configRoot
 path:$PWD/config` after regenerating `config/nix.json`, `config/hosts/<host>/host.json`, and
-`config/homes/<person>@<host>.json`, and `config/.sops.yaml` through a `ordo host deploy` preview. The deployment
-flake has no `checks` output, so evaluation is its validation gate.
+`config/homes/<person>@<host>.json` through a `ordo host deploy` preview. The deployment flake
+has no `checks` output, so evaluation is its validation gate.

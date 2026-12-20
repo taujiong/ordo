@@ -53,7 +53,6 @@ export const deployCommand = Command.make(
       const resolvedHost = yield* hostService.resolve(host)
 
       yield* nixService.generateManifest
-      yield* secretService.generateConfig
 
       const { host: hostRequirements, user: userRequirements } =
         yield* nixService.getSopsSecrets(resolvedHost)

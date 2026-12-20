@@ -162,7 +162,7 @@ export class Manifest {
     )
   }
 
-  /** The decoded source used by the nix.json, tofu.json, and .sops.yaml renderers. */
+  /** The decoded source used by the nix.json and tofu.json renderers. */
   get source(): ManifestData {
     return this.data
   }

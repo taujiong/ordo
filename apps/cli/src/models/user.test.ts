@@ -120,6 +120,7 @@ it('User.fromManifest resolves authorized keys and deduplicates them', () => {
   expect(user.name).toBe('alice')
   expect(user.email).toBe('alice@example.com')
   expect(user.sshPublicKey).toBe(SSH_KEY)
+  expect(user.ageRecipient).toBe(AGE_RECIPIENT)
   expect(user.authorizedSshKeys).toEqual([SSH_KEY, `${SSH_KEY} bob@example.com`])
 })
 
@@ -140,5 +141,6 @@ it('User.withOverrides applies account and contact overrides', () => {
   expect(overridden.name).toBe('alice-corp')
   expect(overridden.email).toBe('corp@example.com')
   expect(overridden.sshPublicKey).toBe(SSH_KEY)
+  expect(overridden.ageRecipient).toBe(AGE_RECIPIENT)
   expect(overridden.authorizedSshKeys).toEqual([SSH_KEY])
 })

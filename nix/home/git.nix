@@ -1,4 +1,5 @@
 {
+  lib,
   host,
   config,
   ...
@@ -27,10 +28,18 @@
 
     difftastic = {
       enable = true;
-      git = {
-        enable = true;
-        mode = "both";
-      };
+      # Home Manager 26.11 replaced the 26.05 git booleans with a mode enum.
+      git =
+        if lib.versionAtLeast config.home.version.release "26.11" then
+          {
+            enable = true;
+            mode = "both";
+          }
+        else
+          {
+            enable = true;
+            diffToolMode = true;
+          };
     };
 
     gh = {

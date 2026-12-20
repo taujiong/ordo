@@ -18,9 +18,11 @@ working tree without Git filtering.
   `config/homes/<person>@<host>.json` are generated from `config/manifest.yaml` by
   `ordo host deploy`. They are written with normal permissions; do not edit them by hand;
   regenerate them through the CLI.
-- System modules receive `lib` (with `lib.custom`), `manifest` (the parsed `nix.json`),
-  `configRoot`, and `host`; home modules receive `host`, `manifest`, and `configRoot` through
-  `home-manager.extraSpecialArgs`, plus home-manager's own `lib` (which has no `lib.custom`).
+- System modules receive `lib`, `manifest` (the parsed `nix.json`), `configRoot`, and `host`;
+  home modules receive `host`, `manifest`, and `configRoot` through
+  `home-manager.extraSpecialArgs`, plus home-manager's own `lib`. `nix/lib.nix` is imported
+  directly as `customLib` where needed (flakes and `nix/common/home-manager.nix`); do not merge
+  it into `lib` with `lib.extend` or pass it through `specialArgs` unless a module needs it.
   `host` is the complete `manifest.hosts.<host>` entry, including `name`; `host.user` is the
   resolved user record carrying `person`, `name`, `email`, `sshPublicKey`, and
   `authorizedSshKeys`. A module that needs another host reads `manifest.hosts.<other>`;
@@ -33,8 +35,13 @@ working tree without Git filtering.
   `nix/common/home-manager.nix` imports `config/homes/<person>@<host>.nix` and the
   generated `config/homes/<person>@<host>.json`; the home file owns native settings such as
   `home.stateVersion`, and the generated module owns the `custom.*` surface.
+- `x86_64-darwin` hosts evaluate with the 26.05 input set (`nixpkgs-2605`, `home-manager-2605`,
+  `nix-darwin-2605`); other systems use the unstable inputs.
+  `customLib.system.usesRelease2605` selects the input set in both flakes, `deploy.nodes`, and
+  `packages`. Modules must evaluate under both home-manager releases; gate option-shape
+  differences on `config.home.version.release` with a comment explaining the versions.
 - Modules under `nix/` read `config/` through `configRoot`, never a relative path; inside `config/hosts/<host>/`, relative imports such as `./hardware.nix` and the generated `./host.json` are normal.
-- Never change `system.stateVersion` or `home.stateVersion` on an existing host; copy the value from a host on the same system.
+- Never change `system.stateVersion` or `home.stateVersion` on an existing host; copy the value from a host on the same system. `x86_64-darwin` hosts use `home.stateVersion = "26.05"` for the 26.05 home-manager inputs; hosts on the unstable inputs use `"26.11"`.
 
 ## Custom options
 
@@ -148,7 +155,8 @@ For a Darwin host, substitute `darwinConfigurations.<host>` in the `eval` and `b
 commands. The `eval` checks evaluation without building; the build catches failures evaluation
 misses and needs a builder for the host's system. The root dev shell and the deployment flake
 share the supported-system list in `nix/lib.nix` (`aarch64-darwin`, `aarch64-linux`,
-`x86_64-linux`).
+`x86_64-darwin`, `x86_64-linux`). `x86_64-darwin` uses the 26.05 inputs and emits Nixpkgs'
+last-release warning; the remaining systems use the unstable inputs.
 
 ## Traps
 

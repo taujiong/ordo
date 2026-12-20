@@ -5,6 +5,9 @@
   configRoot,
   ...
 }:
+let
+  customLib = import ../lib.nix { inherit lib; };
+in
 {
   home-manager = {
     useGlobalPkgs = true;
@@ -19,7 +22,7 @@
         "${configRoot}/homes/${host.user.person}@${host.name}.nix"
         (lib.modules.importJSON "${configRoot}/homes/${host.user.person}@${host.name}.json")
       ]
-      ++ (lib.custom.module.collectNixModules "home");
+      ++ (customLib.module.collectNixModules "home");
     };
   };
 }

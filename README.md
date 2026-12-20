@@ -25,7 +25,7 @@ Ordo is an agent-driven, declarative build system for a personal homelab:
 
 - [Nix](https://nix.dev/install-nix) with [flakes](https://nix.dev/concepts/flakes) enabled.
 - [direnv](https://direnv.net/).
-- One of the supported systems: `aarch64-darwin`, `aarch64-linux`, or `x86_64-linux`.
+- One of the supported systems: `aarch64-darwin`, `aarch64-linux`, `x86_64-darwin`, or `x86_64-linux`.
 
 `config/` is private and Git-ignored. The dev shell and guest bootstrap work without it; a
 deploy needs the author's `config/`. The deployment flake is `nix/flake.nix`; it reads the

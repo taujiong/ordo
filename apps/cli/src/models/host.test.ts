@@ -31,6 +31,18 @@ it.effect('HostSchema decodes a Darwin host record', () =>
   }),
 )
 
+it.effect('HostSchema decodes an x86_64-darwin host record', () =>
+  Effect.gen(function* () {
+    const host = yield* Schema.decodeEffect(HostSchema)({
+      ...darwinHost('alice'),
+      system: 'x86_64-darwin',
+    })
+
+    expect(host.system).toBe('x86_64-darwin')
+    expect(host.nixHostConfigurations.custom.openssh.enable).toBe(true)
+  }),
+)
+
 it.effect('HostSchema round-trips a host record', () =>
   Effect.gen(function* () {
     const host = yield* Schema.decodeEffect(HostSchema)(nixosHost('alice'))

@@ -36,17 +36,19 @@ const darwinDefaults = {
 it.effect('resolves a supported system to its Nix flake output', () =>
   Effect.gen(function* () {
     const darwin = yield* resolveNixSystemConfigurationAttr('aarch64-darwin')
+    const x64Darwin = yield* resolveNixSystemConfigurationAttr('x86_64-darwin')
     const nixos = yield* resolveNixSystemConfigurationAttr('aarch64-linux')
     const x64 = yield* resolveNixSystemConfigurationAttr('x86_64-linux')
 
     expect(darwin).toBe('darwinConfigurations')
+    expect(x64Darwin).toBe('darwinConfigurations')
     expect(nixos).toBe('nixosConfigurations')
     expect(x64).toBe('nixosConfigurations')
 
     const error = yield* resolveNixSystemConfigurationAttr('mips-linux').pipe(Effect.flip)
     expect(error).toBeInstanceOf(UnsupportedNixSystemError)
     expect(error.message).toBe(
-      "Unsupported Nix system 'mips-linux'. Supported systems are aarch64-darwin, aarch64-linux, x86_64-linux.",
+      "Unsupported Nix system 'mips-linux'. Supported systems are aarch64-darwin, aarch64-linux, x86_64-darwin, x86_64-linux.",
     )
   }),
 )

@@ -6,9 +6,14 @@ import * as Schema from 'effect/Schema'
  * The systems the deployment flake can build. The manifest model stays
  * system-agnostic; this blueprint rejects hosts outside these domains.
  */
-export const NIX_DARWIN_SYSTEMS = ['aarch64-darwin'] as const
+export const NIX_DARWIN_SYSTEMS = ['aarch64-darwin', 'x86_64-darwin'] as const
 export const NIXOS_SYSTEMS = ['aarch64-linux', 'x86_64-linux'] as const
-const NIX_SUPPORTED_SYSTEMS = [...NIX_DARWIN_SYSTEMS, ...NIXOS_SYSTEMS] as const
+const NIX_SUPPORTED_SYSTEMS = [
+  'aarch64-darwin',
+  'aarch64-linux',
+  'x86_64-darwin',
+  'x86_64-linux',
+] as const
 
 export const NixDarwinSystemsSchema = Schema.Literals(NIX_DARWIN_SYSTEMS)
 export const NixOSSystemsSchema = Schema.Literals(NIXOS_SYSTEMS)

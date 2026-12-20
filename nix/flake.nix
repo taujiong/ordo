@@ -6,6 +6,9 @@
 
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
+    # nixos-unstable no longer supports x86_64-darwin; hosts on it use these 26.05 inputs.
+    nixpkgs-2605.url = "github:NixOS/nixpkgs/nixos-26.05";
+
     deploy-rs.url = "github:serokell/deploy-rs";
     deploy-rs.inputs.nixpkgs.follows = "nixpkgs";
 
@@ -15,8 +18,14 @@
     home-manager.url = "github:nix-community/home-manager";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
 
+    home-manager-2605.url = "github:nix-community/home-manager/release-26.05";
+    home-manager-2605.inputs.nixpkgs.follows = "nixpkgs-2605";
+
     nix-darwin.url = "github:nix-darwin/nix-darwin";
     nix-darwin.inputs.nixpkgs.follows = "nixpkgs";
+
+    nix-darwin-2605.url = "github:nix-darwin/nix-darwin/nix-darwin-26.05";
+    nix-darwin-2605.inputs.nixpkgs.follows = "nixpkgs-2605";
 
     sops-nix.url = "github:Mic92/sops-nix";
     sops-nix.inputs.nixpkgs.follows = "nixpkgs";
@@ -31,16 +40,15 @@
       configRoot,
       nix-darwin,
       home-manager,
+      nixpkgs-2605,
+      nix-darwin-2605,
+      home-manager-2605,
       ...
     }:
     let
-      lib = nixpkgs.lib.extend (
-        final: _prev: {
-          custom = import ./lib.nix { lib = final; };
-        }
-      );
+      customLib = import ./lib.nix { lib = nixpkgs.lib; };
 
-      manifest = lib.importJSON "${configRoot}/nix.json";
+      manifest = nixpkgs.lib.importJSON "${configRoot}/nix.json";
 
       sharedHomeManagerConfigurations = {
         home-manager.sharedModules = [
@@ -48,39 +56,60 @@
         ];
       };
 
+      inputsForSystem =
+        system:
+        if customLib.system.usesRelease2605 system then
+          {
+            darwin = nix-darwin-2605;
+            home = home-manager-2605;
+            pkgs = nixpkgs-2605;
+          }
+        else
+          {
+            darwin = nix-darwin;
+            home = home-manager;
+            pkgs = nixpkgs;
+          };
+
       systemConfigurations = self.nixosConfigurations // self.darwinConfigurations;
     in
     {
-      packages = lib.custom.system.forEachSystem (
+      packages = customLib.system.forEachSystem (
         system:
-        lib.optionalAttrs (nix-darwin.packages.${system} ? darwin-rebuild) {
-          inherit (nix-darwin.packages.${system}) darwin-rebuild;
+        let
+          darwinInputs = inputsForSystem system;
+        in
+        nixpkgs.lib.optionalAttrs (darwinInputs.darwin.packages.${system} ? darwin-rebuild) {
+          inherit (darwinInputs.darwin.packages.${system}) darwin-rebuild;
         }
       );
 
       darwinConfigurations = builtins.mapAttrs (
         hostName: hostData:
-        nix-darwin.lib.darwinSystem {
+        let
+          inputs = inputsForSystem hostData.system;
+        in
+        inputs.darwin.lib.darwinSystem {
           specialArgs = {
-            inherit lib manifest configRoot;
+            inherit manifest configRoot;
             host = hostData;
           };
           modules = [
-            home-manager.darwinModules.home-manager
+            inputs.home.darwinModules.home-manager
             sops-nix.darwinModules.sops
             sharedHomeManagerConfigurations
             "${configRoot}/hosts/${hostName}"
           ]
-          ++ (lib.custom.module.collectNixModules "common")
-          ++ (lib.custom.module.collectNixModules "darwin");
+          ++ (customLib.module.collectNixModules "common")
+          ++ (customLib.module.collectNixModules "darwin");
         }
-      ) (lib.filterAttrs (_: hostData: lib.custom.system.isDarwin hostData.system) manifest.hosts);
+      ) (nixpkgs.lib.filterAttrs (_: hostData: customLib.system.isDarwin hostData.system) manifest.hosts);
 
       nixosConfigurations = builtins.mapAttrs (
         hostName: hostData:
         nixpkgs.lib.nixosSystem {
           specialArgs = {
-            inherit lib manifest configRoot;
+            inherit manifest configRoot;
             host = hostData;
           };
           modules = [
@@ -90,17 +119,18 @@
             sharedHomeManagerConfigurations
             "${configRoot}/hosts/${hostName}"
           ]
-          ++ (lib.custom.module.collectNixModules "common")
-          ++ (lib.custom.module.collectNixModules "nixos");
+          ++ (customLib.module.collectNixModules "common")
+          ++ (customLib.module.collectNixModules "nixos");
         }
-      ) (lib.filterAttrs (_: hostData: lib.custom.system.isLinux hostData.system) manifest.hosts);
+      ) (nixpkgs.lib.filterAttrs (_: hostData: customLib.system.isLinux hostData.system) manifest.hosts);
 
       deploy.nodes = builtins.mapAttrs (
         hostName: hostConfigurations:
         let
           hostData = manifest.hosts.${hostName};
           isDarwin = hostConfigurations.pkgs.stdenv.hostPlatform.isDarwin;
-          pkg = import nixpkgs {
+          hostNixpkgs = (inputsForSystem hostData.system).pkgs;
+          pkg = import hostNixpkgs {
             system = hostData.system;
             overlays = [
               deploy-rs.overlays.default

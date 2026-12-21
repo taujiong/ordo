@@ -200,6 +200,74 @@ it.effect('NixOSConfigurationSchema rejects non-https router entrypoints', () =>
   }),
 )
 
+it.effect('NixOSConfigurationSchema decodes load balancer passHostHeader', () =>
+  Effect.gen(function* () {
+    const config = yield* Schema.decodeEffect(NixOSConfigurationSchema, {
+      onExcessProperty: 'error',
+    })({
+      custom: { traefik: { enable: true } },
+      services: {
+        traefik: {
+          dynamicConfigOptions: {
+            http: {
+              routers: { ai: { rule: 'Host(`ai.example.com`)', service: 'ai' } },
+              services: {
+                ai: {
+                  loadbalancer: {
+                    passHostHeader: false,
+                    servers: [{ url: 'https://example.com' }],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    })
+
+    expect(config.services.traefik.dynamicConfigOptions).toEqual({
+      http: {
+        routers: {
+          ai: { rule: 'Host(`ai.example.com`)', service: 'ai', entrypoints: ['https'] },
+        },
+        services: {
+          ai: {
+            loadbalancer: {
+              passHostHeader: false,
+              servers: [{ url: 'https://example.com' }],
+            },
+          },
+        },
+      },
+    })
+
+    const error = yield* Schema.decodeUnknownEffect(NixOSConfigurationSchema, {
+      onExcessProperty: 'error',
+    })({
+      custom: { traefik: { enable: true } },
+      services: {
+        traefik: {
+          dynamicConfigOptions: {
+            http: {
+              routers: {},
+              services: {
+                ai: {
+                  loadbalancer: {
+                    passHostHeader: 'false',
+                    servers: [{ url: 'https://example.com' }],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }).pipe(Effect.flip)
+
+    expect(error.message).toContain('passHostHeader')
+  }),
+)
+
 it.effect('NixDarwinConfigurationSchema applies its defaults', () =>
   Effect.gen(function* () {
     const config = yield* Schema.decodeEffect(NixDarwinConfigurationSchema, {

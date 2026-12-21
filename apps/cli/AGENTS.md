@@ -75,7 +75,8 @@
   to true. In the manifest, host options live under `nixHostConfigurations.custom.*` and
   Traefik's native configuration under
   `nixHostConfigurations.services.traefik.dynamicConfigOptions` (validated by
-  `TraefikDynamicConfigSchema`, with router `entrypoints` limited to `https` and defaulted);
+  `TraefikDynamicConfigSchema`, with router `entrypoints` limited to `https` and defaulted and
+  load-balancer `passHostHeader` optional);
   home options live under `user.nixHomeConfigurations.custom.*`. `custom.restic` exposes only `enable`, `repository`
   (default `null`; when set, non-empty), and `requiresMountsFor` (default `[]`); the restic
   module's `paths`, `exclude`, `prepareCommand`, and `units` remain Nix-only. The generated host module

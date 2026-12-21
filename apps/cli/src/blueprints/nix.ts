@@ -62,6 +62,7 @@ const TraefikDynamicConfigSchema = Schema.Struct({
         Schema.String,
         Schema.Struct({
           loadbalancer: Schema.Struct({
+            passHostHeader: Schema.optional(Schema.Boolean),
             servers: Schema.Array(Schema.Struct({ url: Schema.String })),
           }),
         }),

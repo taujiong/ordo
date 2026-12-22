@@ -1,20 +1,20 @@
-AGENTS.md
-  b07a2498621d2e02 5,17,25
 lefthook.yaml
   b07a2498621d2e02 26,31-32
-README.md
-  b07a2498621d2e02 20,160
-apps/cli/src/services/tofu.test.ts
-  b07a2498621d2e02 356,378
 apps/cli/src/services/tofu.ts
   b07a2498621d2e02 171
 nix/AGENTS.md
   b07a2498621d2e02 125
+README.md
+  b07a2498621d2e02 20,160
+AGENTS.md
+  b07a2498621d2e02 5,17,25
+apps/cli/src/services/tofu.test.ts
+  b07a2498621d2e02 356,378
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.2.8-ntes.9",
-  "base_commit_sha": "a27dd008069db2db11c728da171519582c6c741c",
+  "base_commit_sha": "19956537f69adb0eb2373e57790fb81efe9a5d4d",
   "prompts": {
     "b07a2498621d2e02": {
       "agent_id": {
@@ -29,20 +29,25 @@ nix/AGENTS.md
       "accepted_lines": 14,
       "overriden_lines": 0,
       "per_file_stats": {
-        "README.md": {
+        "apps/cli/src/services/tofu.test.ts": {
           "additions": 2,
           "deletions": 2,
           "accepted_lines": 2
+        },
+        "apps/cli/src/services/tofu.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
         },
         "lefthook.yaml": {
           "additions": 3,
           "deletions": 3,
           "accepted_lines": 3
         },
-        "apps/cli/src/services/tofu.ts": {
-          "additions": 1,
-          "deletions": 1,
-          "accepted_lines": 1
+        "README.md": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
         },
         "AGENTS.md": {
           "additions": 3,
@@ -58,11 +63,6 @@ nix/AGENTS.md
           "additions": 1,
           "deletions": 1,
           "accepted_lines": 1
-        },
-        "apps/cli/src/services/tofu.test.ts": {
-          "additions": 2,
-          "deletions": 2,
-          "accepted_lines": 2
         }
       }
     }

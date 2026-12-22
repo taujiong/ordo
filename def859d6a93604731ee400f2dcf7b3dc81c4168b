@@ -1,0 +1,98 @@
+apps/cli/src/blueprints/nix.test.ts
+  7f644ab9e1e8b614 18,85-117
+apps/cli/src/test-support.ts
+  7f644ab9e1e8b614 173
+nix/nixos/restic.nix
+  7f644ab9e1e8b614 8-9,12-14,18,52-58,62-86,88-91,93-100
+nix/nixos/vaultwarden.nix
+  7f644ab9e1e8b614 64
+nix/AGENTS.md
+  7f644ab9e1e8b614 70,73-88,98
+apps/cli/src/services/nix.test.ts
+  7f644ab9e1e8b614 291,310-352
+apps/cli/src/blueprints/nix.ts
+  7f644ab9e1e8b614 80-88
+README.md
+  7f644ab9e1e8b614 62
+apps/cli/AGENTS.md
+  7f644ab9e1e8b614 73,79-81
+nix/nixos/postgresql.nix
+  7f644ab9e1e8b614 24
+apps/cli/src/models/host.test.ts
+  7f644ab9e1e8b614 83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.9",
+  "base_commit_sha": "def859d6a93604731ee400f2dcf7b3dc81c4168b",
+  "prompts": {
+    "7f644ab9e1e8b614": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c5c58e25-6650-4d8e-b5f6-70276f9e518f",
+        "model": "deepseek-flash"
+      },
+      "human_author": "taujiong",
+      "messages": [],
+      "total_additions": 168,
+      "total_deletions": 63,
+      "accepted_lines": 168,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "apps/cli/src/blueprints/nix.test.ts": {
+          "additions": 37,
+          "accepted_lines": 37
+        },
+        "nix/nixos/postgresql.nix": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "apps/cli/AGENTS.md": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "AGENTS.md": {
+          "deletions": 1
+        },
+        "apps/cli/src/test-support.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "nix/nixos/vaultwarden.nix": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "apps/cli/src/services/nix.test.ts": {
+          "additions": 45,
+          "accepted_lines": 45
+        },
+        "apps/cli/src/models/host.test.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "README.md": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "apps/cli/src/blueprints/nix.ts": {
+          "additions": 9,
+          "accepted_lines": 9
+        },
+        "nix/AGENTS.md": {
+          "additions": 18,
+          "deletions": 21,
+          "accepted_lines": 18
+        },
+        "nix/nixos/restic.nix": {
+          "additions": 50,
+          "deletions": 36,
+          "accepted_lines": 50
+        }
+      }
+    }
+  }
+}

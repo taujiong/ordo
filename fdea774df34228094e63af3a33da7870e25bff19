@@ -1,0 +1,202 @@
+apps/cli/src/services/prompt.test.ts
+  16ea99204f454944 3-5,7,9-46,50-51,54,59-60,63-130
+AGENTS.md
+  16ea99204f454944 37-39,60-68,91,103-104
+tofu/AGENTS.md
+  16ea99204f454944 11,21
+apps/cli/src/services/secret-store.ts
+  16ea99204f454944 1-243
+README.md
+  16ea99204f454944 15-17,56,73-74,78-83,92-104,106-121,131-132,151-152,163
+apps/cli/src/models/manifest.ts
+  16ea99204f454944 165
+apps/cli/bin/ordo.ts
+  16ea99204f454944 13,15,21-22,24-29
+apps/cli/src/models/user.ts
+  16ea99204f454944 29,37,44,59-66,79,100-101
+apps/cli/src/services/secret.ts
+  16ea99204f454944 10-27,30,45,49,52,56,69,74-77,80-81,83-86,88,92-93,98,100-103,107-110,112,115-118,120,126-127,129-131,133,136,140,142-149,152,156,163-164,171-172,176,179,182,190,195-196,198,201-204,207-213,216-217,220,222,224-226,230-231,235,239
+apps/cli/src/services/tofu.test.ts
+  16ea99204f454944 8,16-17,34-37,40-41,99,106,110,112,117,160-162,230,240-241,268,273-279,296,377,439,441,445,460
+apps/cli/src/models/user.test.ts
+  16ea99204f454944 123,144
+apps/cli/src/blueprints/secret.test.ts
+  16ea99204f454944 6,11-16,18-20,23-29,32-45,47-48,50-53,55-67,70-76,81,85-93,96,98-107,109-115,119,121-125,127-133,137,139-144,146-152,166,171,207,221,230,234,239
+apps/cli/src/test-support.ts
+  16ea99204f454944 118,120
+apps/cli/src/blueprints/tofu.ts
+  16ea99204f454944 1,5,8-12,14-19,24-32,37-43,46
+apps/cli/src/commands/host/deploy.test.ts
+  16ea99204f454944 6,18-19,68,70-72,75-77,97,255,274
+apps/cli/src/services/secret-store.test.ts
+  16ea99204f454944 1-853
+apps/cli/src/blueprints/tofu.test.ts
+  16ea99204f454944 10-13,17-21
+apps/cli/src/services/secret.test.ts
+  16ea99204f454944 5,7-9,11-22,24-107,109-118,121-137,140,149-154,161-165,169-170,172,175-176,178,180-181,183-185,190-191,196,198-200,207,209,216,222-223,226,228-229,235-240,246,253-255,257,259-268,274-275,277,279-282,284-291,295-297,301,303-304,306-310,312-321,325,327-328,332-336,339-348,352,354-355,360-364,367-368,374,377-381,386-389,396-401,408,414-416,418-421,423-427,429-430,436,444-447,452,454-474,478-508
+apps/cli/AGENTS.md
+  16ea99204f454944 14-30,54-55,87-95,97-123,135-138,143-149,152-153
+apps/cli/src/services/tofu.ts
+  16ea99204f454944 158,161,165
+apps/cli/src/blueprints/secret.ts
+  16ea99204f454944 14-15,19-21,23-25,27-36,38-48,50-57,59-72,74,80-84,86-96,99-103,105-116,118-125,128,130-135,137,139-140,150-151,153-156,165-191
+apps/cli/src/services/nix.test.ts
+  16ea99204f454944 652-657
+apps/cli/src/services/nix.ts
+  16ea99204f454944 15-16,59-60,95,97-98,101-102,113-115,118,124-125,130
+nix/AGENTS.md
+  16ea99204f454944 107-112,155,158-161
+apps/cli/src/services/prompt.ts
+  16ea99204f454944 1-2,4-6,8-9,11-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.9",
+  "base_commit_sha": "fdea774df34228094e63af3a33da7870e25bff19",
+  "prompts": {
+    "16ea99204f454944": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2901f74f-557b-41be-9e05-ebb2638b802d",
+        "model": "deepseek-flash"
+      },
+      "human_author": "taujiong",
+      "messages": [],
+      "total_additions": 2327,
+      "total_deletions": 2081,
+      "accepted_lines": 2327,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "apps/cli/src/blueprints/secret.test.ts": {
+          "additions": 126,
+          "deletions": 104,
+          "accepted_lines": 126
+        },
+        "apps/cli/src/services/tofu.test.ts": {
+          "additions": 34,
+          "deletions": 168,
+          "accepted_lines": 34
+        },
+        "apps/cli/src/utils/shell.ts": {
+          "deletions": 8
+        },
+        "apps/cli/src/services/prompt.test.ts": {
+          "additions": 131,
+          "accepted_lines": 131
+        },
+        "apps/cli/src/commands/host/deploy.ts": {
+          "deletions": 1
+        },
+        "apps/cli/src/utils/shell.test.ts": {
+          "deletions": 21
+        },
+        "tofu/AGENTS.md": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "apps/cli/src/models/user.test.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "apps/cli/bin/ordo.ts": {
+          "additions": 10,
+          "deletions": 7,
+          "accepted_lines": 10
+        },
+        "apps/cli/src/services/secret-store.test.ts": {
+          "additions": 853,
+          "accepted_lines": 853
+        },
+        "apps/cli/src/blueprints/tofu.ts": {
+          "additions": 31,
+          "deletions": 27,
+          "accepted_lines": 31
+        },
+        "apps/cli/src/services/tofu.ts": {
+          "additions": 3,
+          "deletions": 6,
+          "accepted_lines": 3
+        },
+        "apps/cli/src/services/secret.test.ts": {
+          "additions": 346,
+          "deletions": 1093,
+          "accepted_lines": 346
+        },
+        "nix/AGENTS.md": {
+          "additions": 11,
+          "deletions": 12,
+          "accepted_lines": 11
+        },
+        "apps/cli/src/services/nix.ts": {
+          "additions": 16,
+          "deletions": 14,
+          "accepted_lines": 16
+        },
+        "apps/cli/AGENTS.md": {
+          "additions": 68,
+          "deletions": 54,
+          "accepted_lines": 68
+        },
+        "apps/cli/src/models/user.ts": {
+          "additions": 16,
+          "deletions": 3,
+          "accepted_lines": 16
+        },
+        "apps/cli/src/blueprints/tofu.test.ts": {
+          "additions": 11,
+          "deletions": 2,
+          "accepted_lines": 11
+        },
+        "apps/cli/src/commands/host/deploy.test.ts": {
+          "additions": 13,
+          "deletions": 57,
+          "accepted_lines": 13
+        },
+        "apps/cli/src/services/secret-store.ts": {
+          "additions": 243,
+          "accepted_lines": 243
+        },
+        "apps/cli/src/test-support.ts": {
+          "additions": 2,
+          "deletions": 3,
+          "accepted_lines": 2
+        },
+        "apps/cli/src/services/prompt.ts": {
+          "additions": 92,
+          "accepted_lines": 92
+        },
+        "apps/cli/src/services/secret.ts": {
+          "additions": 106,
+          "deletions": 324,
+          "accepted_lines": 106
+        },
+        "AGENTS.md": {
+          "additions": 15,
+          "deletions": 16,
+          "accepted_lines": 15
+        },
+        "README.md": {
+          "additions": 47,
+          "deletions": 31,
+          "accepted_lines": 47
+        },
+        "apps/cli/src/models/manifest.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "apps/cli/src/blueprints/secret.ts": {
+          "additions": 141,
+          "deletions": 122,
+          "accepted_lines": 141
+        },
+        "apps/cli/src/services/nix.test.ts": {
+          "additions": 7,
+          "deletions": 5,
+          "accepted_lines": 7
+        }
+      }
+    }
+  }
+}

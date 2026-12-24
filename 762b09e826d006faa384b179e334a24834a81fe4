@@ -1,0 +1,97 @@
+nix/lib.nix
+  b3c83d79be88e922 15,20-21
+apps/cli/src/blueprints/nix.ts
+  b3c83d79be88e922 9,11-16
+nix/common/home-manager.nix
+  b3c83d79be88e922 8-10,25
+apps/cli/src/blueprints/nix.test.ts
+  b3c83d79be88e922 39,44,51
+nix/AGENTS.md
+  b3c83d79be88e922 21-25,38-42,44,158-159
+nix/home/fzf.nix
+  b3c83d79be88e922 21-22,35-36,46-53
+apps/cli/src/models/host.test.ts
+  b3c83d79be88e922 34-45
+README.md
+  b3c83d79be88e922 28
+nix/flake.nix
+  b3c83d79be88e922 9-11,21-22,27-29,43-45,49,51,59-73,77,79-83,89-92,94,98,103-104,106,112,122-123,125,132-133
+flake.nix
+  b3c83d79be88e922 3-7,10,13-14,19
+nix/home/git.nix
+  b3c83d79be88e922 2,31-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.9",
+  "base_commit_sha": "762b09e826d006faa384b179e334a24834a81fe4",
+  "prompts": {
+    "b3c83d79be88e922": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "60783549-b727-45d7-83b7-79c4ca8ddde3",
+        "model": "deepseek-flash"
+      },
+      "human_author": "taujiong",
+      "messages": [],
+      "total_additions": 127,
+      "total_deletions": 37,
+      "accepted_lines": 127,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "flake.nix": {
+          "additions": 9,
+          "deletions": 3,
+          "accepted_lines": 9
+        },
+        "apps/cli/src/models/host.test.ts": {
+          "additions": 12,
+          "accepted_lines": 12
+        },
+        "apps/cli/src/blueprints/nix.test.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "nix/home/git.nix": {
+          "additions": 13,
+          "deletions": 4,
+          "accepted_lines": 13
+        },
+        "nix/lib.nix": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "nix/home/fzf.nix": {
+          "additions": 12,
+          "accepted_lines": 12
+        },
+        "nix/flake.nix": {
+          "additions": 50,
+          "deletions": 20,
+          "accepted_lines": 50
+        },
+        "nix/AGENTS.md": {
+          "additions": 13,
+          "deletions": 5,
+          "accepted_lines": 13
+        },
+        "nix/common/home-manager.nix": {
+          "additions": 4,
+          "deletions": 1,
+          "accepted_lines": 4
+        },
+        "apps/cli/src/blueprints/nix.ts": {
+          "additions": 7,
+          "deletions": 2,
+          "accepted_lines": 7
+        },
+        "README.md": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        }
+      }
+    }
+  }
+}

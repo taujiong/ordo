@@ -1,0 +1,30 @@
+nix/home/node.nix
+  8a6fd5f0ccc29e34 3-5,9-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.9",
+  "base_commit_sha": "1858b1a8b7ff662f53b510349f136bea5a5dcd0e",
+  "prompts": {
+    "8a6fd5f0ccc29e34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a70fa91a-4723-4841-a7e0-7ae35b987b95",
+        "model": "deepseek-flash"
+      },
+      "human_author": "taujiong",
+      "messages": [],
+      "total_additions": 6,
+      "total_deletions": 6,
+      "accepted_lines": 6,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "nix/home/node.nix": {
+          "additions": 6,
+          "deletions": 6,
+          "accepted_lines": 6
+        }
+      }
+    }
+  }
+}

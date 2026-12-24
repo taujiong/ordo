@@ -1,0 +1,42 @@
+apps/cli/src/blueprints/nix.test.ts
+  52313da3dfcbb7ad 203-270
+apps/cli/AGENTS.md
+  52313da3dfcbb7ad 78-79
+apps/cli/src/blueprints/nix.ts
+  52313da3dfcbb7ad 65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.9",
+  "base_commit_sha": "c21a0660dfb3507d7b9588748686651cec418549",
+  "prompts": {
+    "52313da3dfcbb7ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9ed47689-55a4-49fa-acc2-ee584c667a57",
+        "model": "deepseek-flash"
+      },
+      "human_author": "taujiong",
+      "messages": [],
+      "total_additions": 71,
+      "total_deletions": 1,
+      "accepted_lines": 71,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "apps/cli/src/blueprints/nix.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "apps/cli/AGENTS.md": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "apps/cli/src/blueprints/nix.test.ts": {
+          "additions": 68,
+          "accepted_lines": 68
+        }
+      }
+    }
+  }
+}
